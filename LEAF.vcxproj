@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LEAF - RE_Kenshi / KenshiLib plugin.  Author: PZA
+  Only the Release|x64 configuration exists (KenshiLib docs: "DEBUG is currently broken").
+
+  DEPENDENCY PATHS (see BUILD.md):
+    This project looks for the KenshiLib_Examples_deps folder in this order:
+      1. The KENSHILIB_DIR / BOOST_INCLUDE_PATH environment variables that
+         KenshiLib_Examples_deps\Setup.bat creates, if they exist.
+      2. Otherwise a folder named KenshiLib_Examples_deps NEXT TO this project folder:
+           <anything>\KenshiLib_Examples_deps\KenshiLib\Include\...
+           <anything>\KenshiLib_Examples_deps\KenshiLib\Libraries\KenshiLib.lib
+           <anything>\KenshiLib_Examples_deps\boost_1_60_0\boost\...
+           <anything>\KenshiLib_Examples_deps\boost_1_60_0\stage\lib\...
+           <anything>\LEAF\LEAF.vcxproj   (this file)
+  TOOLSET:
+    Default is v143 (VS2022). KenshiLib officially requires v100 (VS2010 x64
+    compilers). If you have v100 installed, switch Platform Toolset to v100 in
+    Project Properties; the source compiles under both. See BUILD.md "Toolset".
+-->
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{E5DFF741-A497-47B6-BFE3-63CF12FC1389}</ProjectGuid>
+    <RootNamespace>LEAF</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+
+  <!-- ===== Dependency locations (edit here OR set the env vars via Setup.bat) ===== -->
+  <PropertyGroup Label="UserMacros">
+    <KenshiDepsDir Condition="'$(KenshiDepsDir)'=='' and '$(KENSHILIB_DEPS_DIR)'!=''">$(KENSHILIB_DEPS_DIR)\</KenshiDepsDir>
+    <KenshiDepsDir Condition="'$(KenshiDepsDir)'==''">$(MSBuildThisFileDirectory)..\KenshiLib_Examples_deps\</KenshiDepsDir>
+    <KenshiLibDir Condition="'$(KenshiLibDir)'=='' and '$(KENSHILIB_DIR)'!=''">$(KENSHILIB_DIR)\</KenshiLibDir>
+    <KenshiLibDir Condition="'$(KenshiLibDir)'==''">$(KenshiDepsDir)KenshiLib\</KenshiLibDir>
+    <KenshiBoostDir Condition="'$(KenshiBoostDir)'=='' and '$(BOOST_INCLUDE_PATH)'!=''">$(BOOST_INCLUDE_PATH)\</KenshiBoostDir>
+    <KenshiBoostDir Condition="'$(KenshiBoostDir)'==''">$(KenshiDepsDir)boost_1_60_0\</KenshiBoostDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <BuildMacro Include="KenshiLibDir"><Value>$(KenshiLibDir)</Value></BuildMacro>
+    <BuildMacro Include="KenshiBoostDir"><Value>$(KenshiBoostDir)</Value></BuildMacro>
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <LinkIncremental>false</LinkIncremental>
+    <TargetName>LEAF</TargetName>
+    <OutDir>$(SolutionDir)build\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(Configuration)\</IntDir>
+    <IncludePath>$(MSBuildThisFileDirectory)src;$(KenshiLibDir)Include;$(KenshiLibDir)Include\ogre;$(KenshiBoostDir);$(IncludePath)</IncludePath>
+    <LibraryPath>$(KenshiLibDir)Libraries;$(KenshiBoostDir)stage\lib;$(LibraryPath)</LibraryPath>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <!-- Old Ogre / Boost 1.60 headers are not /permissive- clean. -->
+      <ConformanceMode Condition="'$(PlatformToolset)'!='v100'">false</ConformanceMode>
+      <LanguageStandard Condition="'$(PlatformToolset)'!='v100'">stdcpp17</LanguageStandard>
+      <!-- compat_shim.h restores std::tr1 names that Kenshi's (VS2010-era) Ogre headers expect. -->
+      <ForcedIncludeFiles>$(MSBuildThisFileDirectory)src\compat_shim.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;NOMINMAX;BOOST_ALL_NO_LIB;_HAS_AUTO_PTR_ETC=1;_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS;_SILENCE_TR1_NAMESPACE_DEPRECATION_WARNING;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- 4005 macro redefinition, 4996 deprecated, 4251 dll-interface, 5033 'register', 5040 dynamic exception spec -->
+      <DisableSpecificWarnings>4005;4996;4251;4275;4244;4267;5033;5040;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <!-- MCM page only when the (not-in-repo) MCM SDK header has been copied into src\ -->
+      <PreprocessorDefinitions Condition="Exists('$(MSBuildThisFileDirectory)src\ModConfigMenu.h') And '$(LEAFMcm)'=='1'">LEAF_WITH_MCM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Required: KenshiLib::GetRealAddress needs /GL + /LTCG so member-function addresses resolve into KenshiLib.dll, not a local thunk. -->
+      <WholeProgramOptimization>true</WholeProgramOptimization>
+    </ClCompile>
+    <Link>
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+      <SubSystem>Windows</SubSystem>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <!-- KenshiLib.lib = KenshiLib API (DebugLog, AddHook, game classes).
+           OgreMain_x64.lib is not needed by milestone 1 but will be by the medallion TODO. -->
+      <AdditionalDependencies>KenshiLib.lib;OgreMain_x64.lib;MyGUIEngine_x64.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- v100 only: the real ChainRig pulls in boost::system via KenshiLib headers. BOOST_ALL_NO_LIB turns off
+           auto-linking, so link the static vc100 lib by name (Kenshi ships no boost DLLs). -->
+      <AdditionalDependencies Condition="'$(PlatformToolset)'=='v100'">libboost_system-vc100-mt-1_60.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="src\LEAF.cpp" />
+    <ClCompile Include="src\ChainRig.cpp" />
+    <ClCompile Include="src\Settings.cpp" />
+    <ClCompile Include="src\LeafWindow.cpp" />
+    <ClCompile Include="src\Strings.cpp" />
+    <ClCompile Include="src\AutoClothVertex.cpp" />
+    <ClCompile Include="src\AutoClothBones.cpp" />
+    <ClCompile Include="src\FaultLog.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\compat_shim.h" />
+    <ClInclude Include="src\ChainSim.h" />
+    <ClInclude Include="src\ChainRig.h" />
+    <ClInclude Include="src\Settings.h" />
+    <ClInclude Include="src\LeafWindow.h" />
+    <ClInclude Include="src\Strings.h" />
+    <ClInclude Include="src\StringTable.h" />
+    <ClInclude Include="src\StringList.h" />
+    <ClInclude Include="src\KenshiAbi.h" />
+    <ClInclude Include="src\BeadsConfig.h" />
+    <ClInclude Include="src\FactionBonus_TODO.h" />
+    <ClInclude Include="src\Medallion_TODO.h" />
+    <ClInclude Include="src\AutoClothVertex.h" />
+    <ClInclude Include="src\VertexCloth.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Windows version resource (company PZA, product name, version): see LEAF.rc -->
+    <ResourceCompile Include="LEAF.rc" />
+    <ClInclude Include="src\AutoClothPlugin.h" />
+    <ClInclude Include="src\AutoClothBones.h" />
+    <ClInclude Include="src\FaultLog.h" />
+    <ClInclude Include="src\RigDrive.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="RE_Kenshi.json" />
+    <None Include="BUILD.md" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

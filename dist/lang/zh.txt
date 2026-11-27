@@ -1,0 +1,199 @@
+# LEAF - 简体中文 (zh). MACHINE-DRAFTED (machine-drafted by Claude for PZA, 2026-11-04):
+# not yet checked by a native speaker. Corrections are welcome and will be credited.
+#
+# Format: key = text (UTF-8). \n = new line (Chinese has no spaces: put the breaks in by hand).
+# {1}..{5} are filled in by LEAF: keep every one of them. A missing or broken line shows the English text.
+# Letters: only those in Kenshi's Chinese fonts (locale\zh_CN\gui\fonts\kenshi_fonts.xml).
+# Checked offline by tests\lang\check_lang.py (glyphs and widths against Kenshi's own fonts).
+
+win.title = LEAF - 飘动配件
+tab.main = 主要
+tab.cape = 披风
+
+live.label = 活跃度：{1}
+live.custom_label = 活跃度：自定义（数值见 LEAF.ini）
+live.calm = 平静
+live.gentle = 轻柔
+live.normal = 正常
+live.lively = 活泼
+live.dramatic = 夸张
+wind.label = 风：{1}
+wind.off = 关闭
+wind.low = 低
+wind.normal = 正常
+wind.high = 高
+storm.on = 风暴风力：开
+storm.off = 风暴风力：关
+beads.on = 念珠：开
+beads.off = 念珠：关
+copies.on = 服装副本：开
+copies.off = 服装副本：关
+method.label = 副本方式：{1}
+btn.reload = 重新读取
+btn.close = 关闭
+
+cape.feel = 披风手感：{1}
+cape.feel_own = 自定义（滑块）
+cape.pick_slot = 选择一个栏位来保存此披风
+cape.empty_slot = 空栏位：先按保存，再点此栏位
+feel.h = H 正常
+feel.e = E 柔软垂坠
+feel.f = F 活泼
+feel.g = G 轻盈
+tip.feel.h = H：默认（正常），E 与 F 的混合。\n像 E 一样安定，像跑者的披风一样摆动，\n保留肩部褶皱。在游戏中选定。
+tip.feel.e = E：柔软垂坠。包住肩膀，褶皱会安定。\n游戏中：停下后垂挂，\n但转身时会平平地甩出。
+tip.feel.f = F：活泼，像跑者的披风，\n但更常自己缠绕起来。
+tip.feel.g = G：轻盈宽松。较少带上身体的动作：\n用来减少转身时的甩出。
+
+slider.bend = 硬度
+slider.inertia = 跟随身体
+slider.shear = 保持形状
+slider.damp = 安定
+slider.gravity = 重量
+slider.drag = 空气阻力
+slider.wind = 受风
+slider.back = 离背距离
+tip.slider.bend = 硬度（CapeBend）：披风抗折叠的程度。\n高 = 像木板，低 = 会垂坠包裹的布料。
+tip.slider.inertia = 跟随身体（CapeInertia）：披风带上\n穿戴者自身动作的多少。高 = 整块移动，\n转身时甩出。
+tip.slider.shear = 保持形状（CapeShear）：布料抗歪斜的程度。\n低 = 柔软，自由折叠。\n最左端（-1）= 旧的僵硬效果。
+tip.slider.damp = 安定（CapeDamp）：内部阻尼。\n越高 = 褶皱安定下来而不回弹。\n太高 = 像湿帆布一样移动。
+tip.slider.gravity = 重量（CapeGravity）：重力拉得多重。\n越高 = 下垂越多，转身后回落越快。
+tip.slider.drag = 空气阻力（CapeDrag）：空气减慢披风的程度。\n越高 = 越飘，越平静。
+tip.slider.wind = 受风（CapeWind）：游戏中的风推动披风的\n力度，相对于念珠。
+tip.slider.back = 离背距离（CapeBack）：披风挂在身后多远。\n如果披风穿过盔甲，就调高它。
+slider.old = 旧(-1)
+slider.reset = 重
+weapons.on = 武器：开
+weapons.off = 武器：关
+pack.on = 背包：开
+pack.off = 背包：关
+preset.save = 保存
+preset.save_to = 存到…
+preset.slot = 我的{1}
+preset.slot_empty = {1}：空
+
+tip.live.calm = 平静：几乎不动。沉重缓慢的摆动，\n很快停下。
+tip.live.gentle = 轻柔：微风中的轻轻摇摆。
+tip.live.normal = 正常：你调好的默认值\n（阻尼 35，风 80，重量 85）。
+tip.live.lively = 活泼：摆动更久，\n更容易受风。
+tip.live.dramatic = 夸张：随风大幅摆动。\n阻尼更低，风 1.5 倍，重量更轻。
+tip.wind.off = 风关闭：念珠和布料不受风。
+tip.wind.low = 低风：游戏风力的一半。
+tip.wind.normal = 正常风：游戏本身的风。
+tip.wind.high = 高风：游戏风力的 1.6 倍。
+tip.storm = 风暴风力：沙暴和尘暴中风更大，\n最多 2.5 倍，随风暴强度变化。\n平静天气不受影响。
+tip.beads = LEAF 全部物理效果的总开关\n（念珠和吊坠）。
+tip.copies = 测试功能：LEAF 为宽松的穿戴装备\n绘制自己的副本（暂时不动）。
+tip.method = 测试：0 = 副本共用身体的骨架\n（推荐），1 = 独立骨架。
+tip.reload = 重新读取 LEAF.ini\n（如果你手动编辑过它）。
+tip.minimize = 最小化为一个小的 LEAF 按钮\n（或双击标题）。\n点击它可再次打开此窗口。
+tip.mini = LEAF：点击打开窗口。\n拖动可移动。鼠标滚轮：透明度。
+tip.close = 关闭此窗口。\n按 Shift+O 可再次打开。
+tip.tab_main = 主要：活跃度、风和总开关。
+tip.tab_cape = 披风：披风的手感。上方是命名手感，\n下方每个数值都是一个滑块。
+tip.reset = 将此数值重置为默认值。
+tip.preset_save = 保存当前披风（全部 8 个滑块）：\n点击保存，再点你的 3 个栏位之一。\n再次点击保存可取消。
+tip.preset_slot = 你自己的披风：点击载入。\n亮起 = 披风当前就是它。\n重命名：LEAF.ini [CapePresetN] Name=
+tip.weapons = 武器推开披风（CapeWeapons）：\n披风会滑过剑和弩。\n关 = F85 测试（可能会穿模）。
+tip.pack = 背包（CapePack）：开 = 披风盖过背包。\n关 = 披风无视背包，自由飘动（背包可能露出）。
+
+beep.1 = 哔噗！
+beep.2 = 哔噗。
+beep.3 = 哔噗？
+beep.4 = 哔噗哔噗！
+beep.5 = …哔噗。
+beep.6 = 哔噗！！
+
+msg.hotkey = LEAF：{1} - 副本 {2}，方式 {3}，摆动 {4}（设置版本 {5}）
+msg.reloaded = 已重新读取 LEAF.ini
+msg.method = 已切换副本方式
+msg.copies = 已切换服装副本
+word.on = 开
+word.off = 关
+
+# help page (2026-11-04, machine-drafted)
+help.intro = LEAF 让念珠、披风和松散的布料按真实物理运动。
+help.main = 主页\n活跃度：一个设置控制所有运动，从平静到夸张。\n风：游戏自身的风对念珠和披风的影响强度，从关闭到强。\n风暴风力：沙暴和尘暴中加大风力，因为游戏自己的风只是微风。\n念珠：LEAF 全部物理效果的总开关。\n布料副本：测试功能。LEAF 为宽松的穿戴装备（如外套）绘制自己的副本。\n副本方式：绘制这些副本的两种方式（推荐 0）。\n重新读取 ini：手动编辑 LEAF.ini 后重新读取。
+help.cape = 披风页\n四个手感按钮是现成的披风。滑块微调每个数值：拖动或使用鼠标滚轮；旁边的小按钮恢复该数值。武器 / 背包：披风是否滑过你的武器和背包；背包关闭时，披风无视背包，自由飘动。先点保存，再点一个槽位：把所有滑块存为你自己的披风；点击槽位即可载入。
+help.items = 布料物品\n为 LEAF 制作的物品（例如流浪者斗篷）会在穿戴者身上像真正的布料一样飘动；“披风”页面可调整它们的动作。距离较远或移除 LEAF 后，物品显示为普通的静止服装。小队头像始终显示静止版本。
+help.tips = 提示\n鼠标悬停在任意按钮上可查看其作用。Shift+O 打开或关闭此窗口，Shift+U 切换副本方式，Shift+N 开关布料副本。- 按钮把窗口缩成一个小 LEAF 按钮：可拖动，鼠标滚轮调整透明度，Shift+O 恢复完整窗口。这里的所有更改都会保存。
+help.back = 返回
+help.more = 更多
+tip.help = 帮助：此窗口中各项的作用。
+
+# ---- 2026-11-14: Coats / Packs pages (machine-drafted)
+tab.coats = 外衣
+tab.packs = 背包
+tip.tab.coats = 外衣：为外套、披风、斗篷和任何服装上的\n松散布料自动生成布料，以及它们如何摆动。
+tip.tab.packs = 背包：背包作为一个整体摇摆和弹跳，\n以及幅度。
+coats.label = 自动布料：{1}    手感：{2}
+state.on = 开
+state.off = 关
+feel.own = 自定义
+btn.on = 开
+btn.off = 关
+tip.coats.on = 自动布料开：松散的外套、披风和斗篷\n像布一样摆动 (ClothCopy=1, AutoClothRoute=bones)。
+tip.coats.off = 自动布料关：所有服装保持游戏原样。
+armour.on = 按护甲：开
+armour.off = 按护甲：关
+tip.armour = 按护甲：每件服装按护甲等级摆动。\n重甲和金属板从不弯曲；中甲更重更硬；\n轻甲就是你的风衣；布料更兜风。\n关：全部按轻甲摆动。
+swing.free = 摆动：自由
+over.packs = 布料盖过背包
+over.weapons = 布料盖过武器
+tip.over.packs = 布料盖过背包（亮起 = 开）：外套、披风和斗篷\n会覆盖在背包上，而不是陷进去。
+tip.over.weapons = 布料盖过武器（亮起 = 开）：外套、披风和斗篷\n会覆盖在背上或腰间的武器上，而不是穿过它。
+swing.firm = 摆动：稳固
+tip.swing = 自由：布料从固定的顶行开始摆动（推荐）。\n稳固：靠近身体的行也保持形状；\n短披风几乎不动。
+cfeel.dust = 风衣
+cfeel.wool = 厚羊毛
+cfeel.linen = 轻亚麻
+tip.cfeel.dust = 你在 LEAF Sandbox 中的风衣：\n重量 0.90，空气阻力 0.09，拉伸 1.15，保形 0.01。
+tip.cfeel.wool = 厚羊毛：垂得更重，拖尾更少，拉伸更少\n（重量 1.10，阻力 0.07，拉伸 1.08，保形 0.03）。
+tip.cfeel.linen = 轻亚麻：更轻，更兜风\n（重量 0.80，阻力 0.13，拉伸 1.18，保形 0）。
+slider.ar.weight = 重量
+slider.ar.drag = 空气阻力
+slider.ar.stretch = 拉伸
+slider.ar.hold = 保形
+slider.ar.wind = 风
+slider.ar.cell = 骨骼间距
+tip.slider.ar.weight = 重量 (AutoRigWeight)：布料下垂的程度，\n真实重力的倍数。护甲等级会缩放它。
+tip.slider.ar.drag = 空气阻力 (AutoRigDrag)：空气拖住布料的程度。\n越大，布料越拖在行走者身后，\n也越快静止。
+tip.slider.ar.stretch = 拉伸 (AutoRigStretch)：布料最多能比\n原形拉长多少（1.15 = 15%）。
+tip.slider.ar.hold = 保形 (AutoRigHold)：布料回到自身形状的力度。\n0 = 自由下垂。
+tip.slider.ar.wind = 风 (AutoRigWind)：游戏的风推动自动布料的程度，\n以珠串的风为基准。
+tip.slider.ar.cell = 骨骼间距 (AutoRigCell)：布料骨骼之间的距离。\n越小弯折处越多。\n对更改后穿上的服装生效。
+packs.label = 背包摇摆：{1}    手感：{2}
+tip.packs.on = 背包摇摆开：穿戴者起步、停下和转身时，\n背包绕背带倾斜，每一步都会弹跳。
+tip.packs.off = 背包摇摆关：背包固定在背上。
+pfeel.light = 轻挎包
+pfeel.std = 标准
+pfeel.heavy = 重负载
+tip.pfeel.light = 轻挎包：快速而活泼的弹跳\n（2.8 Hz，回稳 0.30，力度 110%，倾斜 14）。
+tip.pfeel.std = 标准：2.2 Hz，回稳 0.35，力度 100%，\n最大倾斜 12 度，弹跳 0.25。
+tip.pfeel.heavy = 重负载：缓慢沉重，很快回稳\n（1.5 Hz，回稳 0.50，力度 90%，倾斜 9）。
+slider.pk.pct = 力度
+slider.pk.hz = 弹跳速度
+slider.pk.damp = 回稳
+slider.pk.deg = 最大倾斜
+slider.pk.bob = 弹跳高度
+tip.slider.pk.pct = 力度 (PackSwayPct)：起步、停下和转身\n推动背包的力度（100 = 真实）。
+tip.slider.pk.hz = 弹跳速度 (PackSwayHz)：背包摆回的快慢。\n越低越沉重、越慢。
+tip.slider.pk.damp = 回稳 (PackSwayDamp)：摇摆消失的快慢。\n1 = 不过冲。
+tip.slider.pk.deg = 最大倾斜 (PackSwayMaxDeg)：最大摆动角度。\n朝向身体时最多 2 度。
+tip.slider.pk.bob = 弹跳高度 (PackSwayBob)：每一步\n上下弹跳的最大幅度。
+moving.title = 正在摆动：
+moving.cloth = {1}：{2} - 布料（{3}），摆动 {4}
+moving.plain = {1}：{2} - 没有足够松散的部分，保持不动
+moving.pack = {1}：{2} - 倾斜最多 {3} 度
+moving.none = 附近没有人穿着自动布料会摆动的东西。
+moving.none.pack = 附近没有人背着背包。
+help.coats = 外衣\n自动布料让任何人身上松散的外套、披风和斗篷像布一样摆动。开 / 关 切换它。按护甲：重甲和金属板从不弯曲，中甲垂得更重更硬，轻甲像你的风衣一样摆动，普通布料更兜风。三个手感是预设的；滑块微调轻甲基准，所有等级都随之变化。正在摆动：列出你附近谁穿着什么以及摆动多少（绿色在动，黄色几乎不动，灰色保持不动）。头饰：钵卷、头巾或发带的垂尾也会摆动，带子本身保持不动（在 LEAF.ini 中设 HeadTails=0 可关闭）。布料盖过背包和武器：外套会覆盖在背包以及背上或腰间的武器上（默认开启）。
+help.packs = 背包\n背包作为一个整体挂在背带上摇摆和弹跳：起步、停下和转身会让它倾斜，每一步都会让它弹起，而且它从不撞进后背。三个手感是预设的；滑块用来微调。正在摆动显示每个背包最近几秒的最大倾斜。\n胸部：三个胸部按钮设定最近的女性角色胸部如何弹动：紧实（幅度小、收得紧）、柔软（更自由、更慢）或弹跳（幅度大、较慢）。亮起的按钮就是当前所用；在 LEAF.ini 里写 ChestSpring=0 即关闭。
+
+# chest spring presets (2026-11-15)
+chest.firm = 胸部：紧实
+chest.soft = 胸部：柔软
+chest.bouncy = 胸部：弹跳
+tip.chest.firm = 胸部弹簧，紧实：幅度小、收得紧\n（4.5 Hz，回稳 0.40，最多 3.5 厘米）。
+tip.chest.soft = 胸部弹簧，柔软：更自由、更慢\n（3.4 Hz，回稳 0.32，最多 5 厘米）。
+tip.chest.bouncy = 胸部弹簧，弹跳：幅度大、较慢\n（2.4 Hz，回稳 0.23，最多 7 厘米）。

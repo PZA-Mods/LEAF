@@ -1,0 +1,14 @@
+{
+  "leaf": 1,
+  "mod": "LEAF (built-in list)",
+  "_comment": "LEAF's own curated auto-cloth list. It ships in mods\\LEAF\\ and ranks BELOW every other mod's leaf.json, so a garment's own author always wins. \"autocloth\": \"force\" lets a garment past the armour-class rule and the 10% looseness gate (LEAF.ini's auto-cloth switch still applies); \"autocloth\": false keeps it still.",
+  "credits": [
+    { "name": "PZA", "role": "LEAF and this list" }
+  ],
+  "items": [
+    { "_why": "Proving Grounds (Workshop 3774745195), Warlord Cloak and Warlord Cloak (Neck): class medium, a cloak by shape; whitelisted by the user 2026-11-21 ('That Warlord Cloak is incredible'); feel cloth + cloak sheet mode so the whole back flows from shoulders without tearing at the waist (2026-11-24)",
+      "mesh": "warlord_cloak_m.mesh", "autocloth": "force", "feel": "cloth", "cloak": true },
+    { "_why": "the same cloak, female mesh",
+      "mesh": "warlord_cloak_f.mesh", "autocloth": "force", "feel": "cloth", "cloak": true }
+  ]
+}

@@ -1,0 +1,200 @@
+# LEAF - 日本語 (ja). MACHINE-DRAFTED (machine-drafted by Claude for PZA, 2026-11-04):
+# not yet checked by a native speaker. Corrections are welcome and will be credited.
+#
+# Format: key = text (UTF-8). \n = new line (Japanese has no spaces: put the breaks in by hand).
+# {1}..{5} are filled in by LEAF: keep every one of them. A missing or broken line shows the English text.
+# Letters: only those in Kenshi's Japanese fonts (locale\ja_JP\gui\fonts\kenshi_fonts.xml): no ellipsis
+# character (use ...), no long dash.
+# Checked offline by tests\lang\check_lang.py (glyphs and widths against Kenshi's own fonts).
+
+win.title = LEAF - ルーズエンズ
+tab.main = メイン
+tab.cape = マント
+
+live.label = 揺れ具合：{1}
+live.custom_label = 揺れ具合：カスタム（値は LEAF.ini）
+live.calm = 静か
+live.gentle = 穏やか
+live.normal = 標準
+live.lively = 活発
+live.dramatic = 劇的
+wind.label = 風：{1}
+wind.off = オフ
+wind.low = 弱
+wind.normal = 標準
+wind.high = 強
+storm.on = 嵐の風：オン
+storm.off = 嵐の風：オフ
+beads.on = ビーズ：オン
+beads.off = ビーズ：オフ
+copies.on = 衣服コピー：オン
+copies.off = 衣服コピー：オフ
+method.label = コピー方式：{1}
+btn.reload = 再読込
+btn.close = 閉じる
+
+cape.feel = マントの感触：{1}
+cape.feel_own = 自分の設定（スライダー）
+cape.pick_slot = 保存先のスロットを選択
+cape.empty_slot = 空き：保存を押してからここ
+feel.h = H 標準
+feel.e = E 柔らか
+feel.f = F 活発
+feel.g = G 軽量
+tip.feel.h = H：既定（標準）、EとFの中間。\nEのように落ち着き、走者のマントのように\n動き、肩の折り目を保つ。ゲーム内で選定。
+tip.feel.e = E：柔らかく垂れる。肩を包み、折り目が\n落ち着く。ゲーム内：止まると垂れるが、\n旋回時に平たく広がる。
+tip.feel.f = F：活発、走者のマント。ただし\n自分に絡まることが多い。
+tip.feel.g = G：軽くゆるい。体の動きをあまり\n受けない：旋回時の広がり対策。
+
+slider.bend = 硬さ
+slider.inertia = 体に追従
+slider.shear = 形の保持
+slider.damp = 落ち着き
+slider.gravity = 重さ
+slider.drag = 空気抵抗
+slider.wind = 風の受け
+slider.back = 背中から
+tip.slider.bend = 硬さ（CapeBend）：マントが折れ曲がりに\n抵抗する度合い。高 = 板のよう、\n低 = 垂れて包む布。
+tip.slider.inertia = 体に追従（CapeInertia）：着用者自身の\n動きをマントがどれだけ受け継ぐか。\n高 = 一体で動き、旋回時に広がる。
+tip.slider.shear = 形の保持（CapeShear）：布がゆがみに\n抵抗する度合い。低 = 柔らかく自由に折れる。\n左端（-1）= 以前の硬い動き。
+tip.slider.damp = 落ち着き（CapeDamp）：内部減衰。\n高 = 折り目が跳ね返らず落ち着く。\n高すぎ = 濡れた帆布のよう。
+tip.slider.gravity = 重さ（CapeGravity）：重力の強さ。\n高 = よく垂れ、旋回後に早く戻る。
+tip.slider.drag = 空気抵抗（CapeDrag）：空気がマントを\n遅くする度合い。高 = ふわりと穏やか。
+tip.slider.wind = 風の受け（CapeWind）：ゲームの風が\nマントを動かす強さ（ビーズと比べて）。
+tip.slider.back = 背中から（CapeBack）：マントが体の\n後ろにどれだけ離れて垂れるか。\nマントが鎧を突き抜けるなら上げる。
+slider.old = 旧（-1）
+slider.reset = 戻
+weapons.on = 武器：オン
+weapons.off = 武器：オフ
+pack.on = リュック：オン
+pack.off = リュック：オフ
+preset.save = 保存
+preset.save_to = 保存先
+preset.slot = マイ{1}
+preset.slot_empty = {1}：空
+
+tip.live.calm = 静か：ほとんど動かない。重くゆっくり\n揺れて、すぐ落ち着く。
+tip.live.gentle = 穏やか：弱い風でやさしく揺れる。
+tip.live.normal = 標準：調整済みの既定値\n（減衰 35、風 80、重さ 85）。
+tip.live.lively = 活発：長く揺れ、\n風をより受ける。
+tip.live.dramatic = 劇的：風で大きく揺れる。減衰が\n少なく、風1.5倍、軽い重さ。
+tip.wind.off = 風オフ：ビーズと布に風なし。
+tip.wind.low = 弱い風：ゲームの風の半分。
+tip.wind.normal = 標準の風：ゲームそのままの風。
+tip.wind.high = 強い風：ゲームの風の1.6倍。
+tip.storm = 嵐の風：砂嵐とちりの嵐では\n風が強くなります（最大2.5倍、\n嵐の強さに応じて）。\n穏やかな天気は変わりません。
+tip.beads = LEAF の物理すべての主スイッチ\n（ビーズとペンダント）。
+tip.copies = テスト機能：LEAF がゆるい装備の\n独自コピーを描く（まだ動かない）。
+tip.method = テスト：0 = コピーが体の骨格を共有\n（推奨）、1 = 独自の骨格。
+tip.reload = 手で編集したときに\nLEAF.ini を再読込。
+tip.minimize = 小さな LEAF ボタンに最小化\n（またはタイトルをダブルクリック）。\nクリックでこのウィンドウを再表示。
+tip.mini = LEAF：クリックでウィンドウを開く。\nドラッグで移動。\nマウスホイール：不透明度。
+tip.close = このウィンドウを閉じる。\nShift+O で再表示。
+tip.tab_main = メイン：揺れ具合、風、主スイッチ。
+tip.tab_cape = マント：マントの感触。上に名前付きの\n感触、下に各値のスライダー。
+tip.reset = この値を既定に戻す。
+tip.preset_save = 現在のマントを保存（8つのスライダー）：\n保存を押し、3つのスロットのどれかへ。\nもう一度保存を押すと取り消し。
+tip.preset_slot = 自分のマント：クリックで読み込み。\n点灯 = 今のマントがこれ。\n名前の変更：LEAF.ini [CapePresetN] Name=
+tip.weapons = 武器がマントを押す（CapeWeapons）：\nマントが剣やクロスボウの上を滑る。\nオフ = F85 のテスト（突き抜けることあり）。
+tip.pack = リュック（CapePack）：オン = マントが\nリュックの上に乗る。オフ = リュックを無視して\n自由になびく（リュックが見えることあり）。
+
+beep.1 = ビープ！
+beep.2 = ビープ。
+beep.3 = ビープ？
+beep.4 = ビープビー！
+beep.5 = ...ビープ。
+beep.6 = ビーーープ！
+
+msg.hotkey = LEAF：{1} - コピー {2}、方式 {3}、揺れ {4}（設定世代 {5}）
+msg.reloaded = LEAF.ini を再読込
+msg.method = コピー方式を切替
+msg.copies = 衣服コピーを切替
+word.on = オン
+word.off = オフ
+
+# help page (2026-11-04, machine-drafted)
+help.intro = LEAF は数珠、マント、ゆるい布を本物の物理で動かします。
+help.main = メイン\n躍動感：すべての動きをひとつで設定します。穏やかからドラマチックまで。\n風：ゲーム内の風が数珠とマントを動かす強さ。オフから強まで。\n嵐の風：砂嵐とちりの嵐で風を強くします。\nゲームの風はそよ風ほどしかないためです。\n数珠：LEAF のすべての物理のメインスイッチ。\n布のコピー：テスト機能。LEAF がコートなどゆるい装備の独自コピーを描きます。\nコピー方式：コピーの描き方は二通り（0 を推奨）。\nini 再読込：LEAF.ini を手で編集したあとに読み直します。
+help.cape = マント\n四つの感触ボタンは用意済みのマントです。スライダーで各値を微調整します。ドラッグするかマウスホイールを使い、横の小さなボタンで値を元に戻します。武器 / リュック：マントが武器やリュックの上をすべるかどうか。リュックをオフにすると、マントはリュックを無視して自由になびきます。保存を押してからスロットを押すと、すべてのスライダーを自分のマントとして保存します。スロットを押すと読み込みます。
+help.items = 布のアイテム\nLEAF 用に作られたアイテム（ドリフターのポンチョなど）は、着ている人の上で本物の布のように動きます。「マント」ページで動きを調整できます。遠くにいるときや LEAF がないときは、普通の動かない服として表示されます。部隊の肖像画には常に動かない版が表示されます。
+help.tips = 便利\nボタンにマウスを乗せると説明が出ます。Shift+O でこのウィンドウを開閉、Shift+U でコピー方式を切替、Shift+N で布のコピーをオンオフ。- ボタンでウィンドウを小さな LEAF ボタンにします。ドラッグで移動、マウスホイールで透明度、Shift+O で元のウィンドウに戻ります。ここでの変更はすべて保存されます。
+help.back = 戻る
+help.more = 次へ
+tip.help = ヘルプ：このウィンドウの\n各項目の説明。
+
+# ---- 2026-11-14: Coats / Packs pages (machine-drafted)
+tab.coats = 外套
+tab.packs = 背負い
+tip.tab.coats = 外套：コート、マント、外套など、どの服の\nゆるい布にも自動クロス。その動き方も。
+tip.tab.packs = 背負い：背負い袋が一つの塊として揺れて\n弾む。その強さも。
+coats.label = 自動クロス：{1}    感触：{2}
+state.on = オン
+state.off = オフ
+feel.own = 自分用
+btn.on = オン
+btn.off = オフ
+tip.coats.on = 自動クロス オン：ゆるいコート、マント、外套が\n布として動く (ClothCopy=1, AutoClothRoute=bones)。
+tip.coats.off = 自動クロス オフ：服はすべてゲームのまま。
+armour.on = 防具別：オン
+armour.off = 防具別：オフ
+tip.armour = 防具別：服ごとに防具の等級で動く。\n重装と金属板は曲がらない。中装は重く固め。\n軽装はあなたのダストコート。布は風をよく受ける。\nオフ：すべて軽装として動く。
+swing.free = 揺れ：自由
+over.packs = 布がリュックの上に
+over.weapons = 布が武器の上に
+tip.over.packs = 布がリュックの上に（点灯 = オン）：コート、ケープ、\nマントが背負ったリュックにめり込まず上に乗ります。
+tip.over.weapons = 布が武器の上に（点灯 = オン）：コート、ケープ、\nマントが背中や腰の武器をすり抜けず上に乗ります。
+swing.firm = 揺れ：固め
+tip.swing = 自由：固定された上の列から布が揺れる（推奨）。\n固め：体に近い列も形を保つ。\n短いマントはほとんど動かない。
+cfeel.dust = ダストコート
+cfeel.wool = 厚手ウール
+cfeel.linen = 薄手リネン
+tip.cfeel.dust = LEAF Sandbox のあなたのダストコート：\n重さ 0.90、空気抵抗 0.09、伸び 1.15、形状保持 0.01。
+tip.cfeel.wool = 厚手ウール：重く垂れ、なびきが少なく、伸びにくい\n（重さ 1.10、抵抗 0.07、伸び 1.08、保持 0.03）。
+tip.cfeel.linen = 薄手リネン：軽く、風をよく受ける\n（重さ 0.80、抵抗 0.13、伸び 1.18、保持 0）。
+slider.ar.weight = 重さ
+slider.ar.drag = 空気抵抗
+slider.ar.stretch = 伸び
+slider.ar.hold = 形状保持
+slider.ar.wind = 風
+slider.ar.cell = 骨の間隔
+tip.slider.ar.weight = 重さ (AutoRigWeight)：布の垂れる重さ。\n実際の重力の倍率。防具の等級で変わる。
+tip.slider.ar.drag = 空気抵抗 (AutoRigDrag)：空気が布を引き止める強さ。\n大きいほど歩く人の後ろになびき、\n早く落ち着く。
+tip.slider.ar.stretch = 伸び (AutoRigStretch)：布が元の形より\nどれだけ伸びてよいか（1.15 = 15%）。
+tip.slider.ar.hold = 形状保持 (AutoRigHold)：布が元の形に戻る強さ。\n0 = 自由に垂れる。
+tip.slider.ar.wind = 風 (AutoRigWind)：ゲームの風が自動クロスを\n押す強さ。数珠の風が基準。
+tip.slider.ar.cell = 骨の間隔 (AutoRigCell)：布の骨どうしの距離。\n小さいほど多くの場所で曲がる。\n変更後に着た服から有効。
+packs.label = 背負い揺れ：{1}    感触：{2}
+tip.packs.on = 背負い揺れ オン：歩き出し、止まり、曲がるときに\n背負い袋が肩ひもを支点に傾き、一歩ごとに弾む。
+tip.packs.off = 背負い揺れ オフ：背負い袋は背中に固定。
+pfeel.light = 軽い袋
+pfeel.std = 標準
+pfeel.heavy = 重い荷
+tip.pfeel.light = 軽い袋：速く元気に弾む\n（2.8 Hz、収まり 0.30、強さ 110%、傾き 14）。
+tip.pfeel.std = 標準：2.2 Hz、収まり 0.35、強さ 100%、\n傾き最大 12 度、弾み 0.25。
+tip.pfeel.heavy = 重い荷：ゆっくり重く、すぐ収まる\n（1.5 Hz、収まり 0.50、強さ 90%、傾き 9）。
+slider.pk.pct = 強さ
+slider.pk.hz = 弾む速さ
+slider.pk.damp = 収まり
+slider.pk.deg = 最大の傾き
+slider.pk.bob = 弾む高さ
+tip.slider.pk.pct = 強さ (PackSwayPct)：歩き出し・停止・旋回が\n背負い袋を押す強さ（100 = 実物どおり）。
+tip.slider.pk.hz = 弾む速さ (PackSwayHz)：背負い袋が戻る速さ。\n低いほど重く、ゆったり。
+tip.slider.pk.damp = 収まり (PackSwayDamp)：揺れが消える速さ。\n1 = 行き過ぎなし。
+tip.slider.pk.deg = 最大の傾き (PackSwayMaxDeg)：最大の揺れ（度）。\n体の方へは常に 2 度まで。
+tip.slider.pk.bob = 弾む高さ (PackSwayBob)：一歩ごとの\n上下の弾みの最大。
+moving.title = いま動いているもの：
+moving.cloth = {1}：{2} - 布（{3}）、揺れ {4}
+moving.plain = {1}：{2} - ゆるい部分がなく、動かない
+moving.pack = {1}：{2} - 傾き最大 {3} 度
+moving.none = 近くに自動クロスで動く物を着ている人はいない。
+moving.none.pack = 近くに背負い袋の人はいない。
+help.coats = 外套\n自動クロスは、誰が着ていてもゆるいコート、マント、外套を布として動かす。オン / オフで切り替え。防具別：重装と金属板は曲がらず、中装は重く固め、軽装はあなたのダストコートのように動き、ただの布は風をよく受ける。三つの感触は既製。スライダーは軽装の基準を調整し、すべての等級がそれに従う。いま動いているもの：近くの誰が何を着ていて、どれだけ揺れているか（緑は動いている、黄はわずか、灰は動かない）。頭装備：鉢金・バンダナ・鉢巻の垂れも揺れます。帯そのものは動きません（LEAF.ini の HeadTails=0 で無効）。布がリュック・武器の上に：コートは背負ったリュックや背中・腰の武器の上に乗ります（初期設定オン）。
+help.packs = 背負い\n背負い袋は肩ひもにぶら下がった一つの塊として揺れて弾む。歩き出し、停止、旋回で傾き、一歩ごとに弾み、背中にめり込むことはない。三つの感触は既製で、スライダーで調整できる。いま動いているものは、各背負い袋のここ数秒の最大の傾きを示す。\n胸：三つの胸ボタンで、近くの女性キャラクターの胸の揺れ方を決めます：かため（小さく引き締まる）、やわらか（自由でゆっくり）、よく揺れる（大きくゆっくり）。点灯しているボタンが使用中です。LEAF.ini の ChestSpring=0 でオフ。
+
+# chest spring presets (2026-11-15)
+chest.firm = 胸：かため
+chest.soft = 胸：やわらか
+chest.bouncy = 胸：よく揺れる
+tip.chest.firm = 胸のばね、かため：小さく引き締まった動き\n（4.5 Hz、収まり 0.40、最大 3.5 cm）。
+tip.chest.soft = 胸のばね、やわらか：自由でゆっくり\n（3.4 Hz、収まり 0.32、最大 5 cm）。
+tip.chest.bouncy = 胸のばね、よく揺れる：大きくゆっくり\n（2.4 Hz、収まり 0.23、最大 7 cm）。
