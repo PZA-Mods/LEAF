@@ -31,14 +31,17 @@ Shift + a letter only, clear of Direct Control's keys. Nothing fires while you t
 - Every page has a **?** help page.
 
 ## For modders
-LEAF is meant to be a framework you can build on, so your custom gear moves well with it:
-- Drop a `leaf.json` in your mod to set how a garment moves (`cloth`, `light`, `medium`, `heavy`) or mark it as a `cloak`.
-  An example: [`dist/leaf.json`](dist/leaf.json).
-- Hand-rig capes for LEAF's cape solver using the Rig Convention (bone names in the mesh).
-- Making custom gear and want it to move well with LEAF? Open an issue and I'll help.
+LEAF is meant to be a framework you can build on, so your custom gear moves well with it. **Start here: [docs/modders.md](docs/modders.md)**
+(which route fits your item, the smallest `leaf.json`, how to check it worked, what works in which game).
+
+- [docs/asset-rubric.md](docs/asset-rubric.md): how to build a garment LEAF's auto-cloth rigs well (scorecard, Meshy / Blender workflow,
+  budgets); also as a printable [PDF](docs/LEAF-Asset-Rubric.pdf).
+- [docs/modder-spec.md](docs/modder-spec.md): the full reference: the Rig Convention bone names, every `leaf.json` key, which rig
+  wins, what LEAF logs, the limits.
+- [examples/leaf-example-cape](examples/leaf-example-cape/README.md): a hand-rigged cape mod template, step by step in Blender.
 
 Custom assets from other mods haven't been tested widely yet. If something looks off (clipping, stiff, floating, too floppy),
-an issue with a short clip and the mod's name helps most. Some items rig well automatically, some need a hand-rig.
+open an issue with a short clip and the mod's name. Some items rig well automatically, some need a hand-rig, and I'm glad to help.
 
 ## What's planned
 - **LEAF 1.0:** this beta, polished from your reports, plus a frozen `leaf.json` v1 spec so modders have a stable target.

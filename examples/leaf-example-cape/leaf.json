@@ -1,0 +1,59 @@
+{
+  "leaf": 1,
+  "mod": "LEAF Example Cape",
+  "_comment": "Keys starting with an underscore are comments: LEAF ignores them. Everything else is checked and logged.",
+  "credits": [
+    { "name": "PZA", "role": "example rig and leaf.json" },
+    "Your name here"
+  ],
+  "items": [
+    {
+      "_comment": "The male and female meshes of the cape. Both have LEAF_cloth_cape_r<row>_c<col> bones (7 rows x 6 columns).",
+      "mesh": "leaf_example_cape.mesh",
+      "use": "bones",
+      "preset": "cape",
+      "layer": "outermost",
+      "stiffness": 0.4,
+      "looseness": 0.6,
+      "wind_drag": 1.0,
+      "max_swing": 75,
+      "colliders": true,
+      "pins": { "rows": [0] },
+      "rigs": {
+        "cape": { "max_swing": 70 }
+      }
+    },
+    {
+      "mesh": "leaf_example_cape_f.mesh",
+      "use": "bones",
+      "preset": "cape",
+      "layer": "outermost",
+      "stiffness": 0.4,
+      "looseness": 0.6,
+      "pins": { "rows": [0], "cells": [[1, 0], [1, 5]] }
+    },
+    {
+      "_comment": "A belt with a bead tassel that LEAF builds itself: no extra bones in the mesh. Lengths are model units (about 10 per metre).",
+      "mesh": "leaf_example_belt.mesh",
+      "attach": [
+        {
+          "type": "chain",
+          "name": "tassel",
+          "bone": "Bip01 Pelvis",
+          "offset": [1.0, -0.5, 1.2],
+          "links": 6,
+          "length": 3.0,
+          "piece": "leaf_example_bead.mesh",
+          "preset": "bead_strand",
+          "wind_drag": 0.05,
+          "layer": "belt"
+        }
+      ]
+    },
+    {
+      "_comment": "A tight vest that should never move: opt it out of auto-cloth.",
+      "mesh": "leaf_example_vest.mesh",
+      "autocloth": false
+    }
+  ]
+}
