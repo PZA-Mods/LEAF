@@ -139,13 +139,13 @@ namespace leaf
         inline V3 LocalToScene(const V3& top, const Frame& f, const V3& o, float wpm) { return top + (f.xw * o.x + f.upw * o.y + f.fwd * o.z) * wpm; }
 
         // Every cell's target: BODY = riding its anchors over gear (row 0 = pins, the rest = shape-hold targets); LOCAL = the bind
-        // grid in the cape frame.
+        // grid in the cape frame. spread (optional, BODY): the grid turned toward its spread pose by spread->amount.
         inline void GridTargets(const caperig::Desc& R, bool body, const caperig::Xf* now, const caperig::GearFit& gear, const Pose& m2w, float wpm,
-                                const V3& top, const Frame& f, V3* tgt)
+                                const V3& top, const Frame& f, V3* tgt, const caperig::Spread* spread = 0)
         {
             if (body)
             {
-                V3 tm[caperig::MAX_CELLS]; caperig::Targets(R, now, tm, gear);
+                V3 tm[caperig::MAX_CELLS]; caperig::Targets(R, now, tm, gear, spread);
                 for (int i = 0; i < R.n; ++i) tgt[i] = ModelToScene(m2w, tm[i], wpm);
             }
             else for (int i = 0; i < R.n; ++i) tgt[i] = LocalToScene(top, f, R.rest[i], wpm);
@@ -234,6 +234,221 @@ namespace leaf
             }
         }
 
+        // ---------------------------------------------------------------- per-grid feel and the spread (2026-11-28)
+        // leaf.json tuning on a hand rig's grid (until now the hand-rig route took LEAF.ini at the player's Liveliness for every
+        // cape; the Valkyrie's stiff wings flapped "around too much", user 2026-11-28). Given on top of the player's settings, as
+        // the modder spec promises ("the player's Liveliness setting still applies on top"):
+        //   stiffness s   bend >= 0.06 + 0.9 s, shear >= 0.10 + 0.8 s, shape hold >= 0.4 s^2 (s 0.85: bend 0.83, hold 0.29)
+        //   looseness l   flutter x 2 l (0.5 = as the settings)
+        //   max_swing     the twist cap, degrees
+        //   gravity       x the cape's gravity;   wind_drag   x the drag and x the cape's wind push
+        // spread: while the grid spreads, the hold moves toward holdSpread (default 0.5) by the amount, so the wing holds its pose.
+        enum { FEEL_STIFF = 1, FEEL_LOOSE = 2, FEEL_DRAG = 4, FEEL_SWING = 8, FEEL_GRAVITY = 16 };
+        struct GridFeel
+        {
+            unsigned has; float stiffness, looseness, windDrag, maxSwing, gravity;
+            bool spread; V3 dir; float holdSpread;
+            GridFeel() : has(0), stiffness(0.5f), looseness(0.5f), windDrag(1.0f), maxSwing(90.0f), gravity(1.0f), spread(false), dir(0, 0, 0), holdSpread(0.5f) {}
+        };
+        inline float Clamp01f(float v) { return v == v ? (v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) : 0.0f; }
+        inline bool SpreadFin(const V3& v) { return v.x == v.x && v.y == v.y && v.z == v.z && fabsf(v.x) < 1e9f && fabsf(v.y) < 1e9f && fabsf(v.z) < 1e9f; }
+        // P, hold and capeWind for one grid this frame (amount: the cape's spread amount, 0 without one)
+        inline void ApplyFeel(Params& P, float& hold, float& capeWind, const GridFeel& g, float amount)
+        {
+            if (g.has & FEEL_STIFF)
+            {
+                const float s = Clamp01f(g.stiffness);
+                const float b = 0.06f + 0.9f * s, sh = 0.10f + 0.8f * s, h = 0.4f * s * s;
+                if (P.capeBend < b) P.capeBend = b;
+                if (P.capeShear < sh) P.capeShear = sh;
+                if (hold < h) hold = h;
+            }
+            if (g.has & FEEL_LOOSE) P.capeFlutter *= 2.0f * Clamp01f(g.looseness);
+            if (g.has & FEEL_SWING)
+            {   // Gemini 2026-11-29: a cap, never looser than the player's settings (like stiffness); 0 in P = no cap there
+                const float d = g.maxSwing, m = (d == d && d > 0.0f) ? (d < 180.0f ? d : 180.0f) : 0.0f;
+                if (m > 0.0f && (!(P.capeMaxTwist > 0.0f) || m < P.capeMaxTwist)) P.capeMaxTwist = m;
+            }
+            if (g.has & FEEL_GRAVITY) { const float m = g.gravity == g.gravity ? (g.gravity < 0.0f ? 0.0f : (g.gravity > 4.0f ? 4.0f : g.gravity)) : 1.0f; P.capeGravity *= m; }
+            if (g.has & FEEL_DRAG) { const float m = g.windDrag == g.windDrag ? (g.windDrag < 0.0f ? 0.0f : (g.windDrag > 4.0f ? 4.0f : g.windDrag)) : 1.0f; P.capeDrag *= m; capeWind *= m; }
+            if (g.spread && amount > 0.0f)
+            {
+                const float hs = Clamp01f(g.holdSpread), a = Clamp01f(amount);
+                if (hs > hold) hold = hold + (hs - hold) * a;
+                // 2026-11-29 (flight sandbox: the upper wings bent 16-27 deg, the lift limit held their tips at the pins 5,859 times in
+                // a hover, 5,746 on a 0.2.0 run): past half open the cape limits (no lift over the pins, nothing in front of the
+                // shoulders) step aside for a spreading grid; the hold carries the pose there. Below half the tip is under the pins
+                // anyway, so the limits come back without a snap.
+                if (a >= 0.5f) P.capeLimits = false;
+            }
+        }
+        // The wearer's ground speed -> the spread amount: below fromMps folded, at fullMps and above fully spread, eased in and out
+        // over easeS (a first-order lag, so a stop folds the wings back smoothly). dt <= 0 (paused) changes nothing; a jump of more
+        // than 40 m/s (a teleport, a load) restarts the measure without moving the amount.
+        // gameDt (2026-11-29, found writing the Gemini review brief): the GAME seconds since the last call, unscaled. The hosts give
+        // the cloth a scaled / clamped dt (Meitou: game dt x the cloth speed cap, at most 0.1 s; the plugin: dt x ClothScale) while the
+        // wearer still covers the full distance, so the speed must be measured over game time or it reads too high (wings open at a
+        // walk at 5x speed or on a long frame). gameDt <= 0 / NaN = use dt (a host that has no separate game time).
+        struct SpreadDrive
+        {
+            bool have; V3 last; float speed, amount; long teleports;
+            SpreadDrive() : have(false), last(0, 0, 0), speed(0.0f), amount(0.0f), teleports(0) {}
+        };
+        struct SpreadSpec { float fromMps, fullMps, easeS; SpreadSpec() : fromMps(3.5f), fullMps(6.0f), easeS(0.4f) {} };
+        inline float SpreadUpdate(SpreadDrive& d, const SpreadSpec& sp, const V3& pScene, float dtIn, float wpm, float gameDt = -1.0f)
+        {
+            const float dt = gameDt > 0.0f ? gameDt : dtIn;   // game time for the speed and the ease (see above); NaN gameDt -> dtIn
+            if (!(wpm > 0.0f) || !(wpm < 1e6f) || !SpreadFin(pScene)) return d.amount;
+            if (!(dt > 0.0f)) return d.amount;                                   // paused
+            if (!(dt < 1.0f)) { d.last = pScene; d.have = true; return d.amount; }   // a hitch: restart the measure here (Gemini 2026-11-29:
+                                                                                 // the old last made the next frame read a fake sprint)
+            if (!d.have) { d.have = true; d.last = pScene; return d.amount; }
+            const float dx = pScene.x - d.last.x, dz = pScene.z - d.last.z;
+            d.last = pScene;
+            const float mps = sqrtf(dx * dx + dz * dz) / (wpm * UNITS_PER_METRE_MODEL) / dt;
+            if (!(mps == mps) || mps > 40.0f) { ++d.teleports; return d.amount; }
+            d.speed += (mps - d.speed) * (1.0f - expf(-dt / 0.2f));            // the speed itself, smoothed over 0.2 s (footfalls)
+            float lo = sp.fromMps, hi = sp.fullMps; if (!(hi > lo + 0.05f)) hi = lo + 0.05f;
+            const float want = Clamp01f((d.speed - lo) / (hi - lo));
+            const float tau = sp.easeS > 0.02f ? (sp.easeS < 30.0f ? sp.easeS : 30.0f) : 0.02f;   // +Inf would freeze the amount
+            d.amount += (want - d.amount) * (1.0f - expf(-dt / tau));
+            d.amount = Clamp01f(d.amount);
+            return d.amount;
+        }
+        // Flight (2026-11-29, CapeRig.h FlightSpread): WASD's flight mode -> the pose weights (eased over easeS both ways) and the beat.
+        // Hover beats hoverDeg each way at hoverHz; cruise beats cruiseDeg at cruiseHz, fading out between fadeFromMps and fadeToMps
+        // (a boost glides); dive and the ground pose do not beat. Rates capped at 6 Hz (Meitou steps the cloth at 30 Hz: faster
+        // beats alias), sizes at 45 deg. gameDt <= 0 (paused) changes nothing; a long frame eases at most 0.25 s.
+        struct FlightSpec
+        {
+            float easeS, hoverHz, hoverDeg, cruiseHz, cruiseDeg, fadeFromMps, fadeToMps;
+            FlightSpec() : easeS(0.3f), hoverHz(4.0f), hoverDeg(25.0f), cruiseHz(2.0f), cruiseDeg(8.0f), fadeFromMps(10.0f), fadeToMps(20.0f) {}
+        };
+        struct FlightDrive
+        {
+            caperig::FlightMix mix; float hz; int lastMode; long modeChanges;
+            FlightDrive() : hz(0.0f), lastMode(caperig::FLY_GROUND), modeChanges(0) {}
+        };
+        inline float FlightRange(float v, float lo, float hi, float bad) { return v == v ? (v < lo ? lo : (v > hi ? hi : v)) : bad; }
+        inline void FlightUpdate(FlightDrive& d, const FlightSpec& sp, int mode, float mps, float gameDt)
+        {
+            {   // a clean state even when nothing moves (junk weights -> 0..1, summing to 1; junk beat / phase -> 0)
+                float s0 = 0.0f; for (int i = 0; i < 4; ++i) { float& w = d.mix.w[i]; if (!(w == w) || w < 0.0f) w = 0.0f; if (w > 1.0f) w = 1.0f; s0 += w; }
+                if (s0 > 1e-6f) { for (int i = 0; i < 4; ++i) d.mix.w[i] /= s0; } else { d.mix.w[0] = 1.0f; d.mix.w[1] = d.mix.w[2] = d.mix.w[3] = 0.0f; }
+                if (!(d.mix.flapDeg >= 0.0f && d.mix.flapDeg <= 45.0f)) d.mix.flapDeg = 0.0f;
+                if (!(d.mix.phase >= 0.0f && d.mix.phase <= 6.2831853f)) d.mix.phase = 0.0f;
+                if (!(d.hz >= 0.0f && d.hz <= 6.0f)) d.hz = 0.0f;
+            }
+            if (!(gameDt > 0.0f)) return;
+            const float dt = gameDt < 0.25f ? gameDt : 0.25f;
+            if (mode < caperig::FLY_GROUND || mode > caperig::FLY_GLIDE) mode = caperig::FLY_GROUND;
+            if (mode != d.lastMode) { d.lastMode = mode; ++d.modeChanges; }
+            // glide (2026-11-29, user "Yes, add glide": WASD's glider): the cruise pose without a beat
+            const bool glide = mode == caperig::FLY_GLIDE; if (glide) mode = caperig::FLY_CRUISE;
+            const float tau = FlightRange(sp.easeS, 0.02f, 10.0f, 0.3f), k = 1.0f - expf(-dt / tau);
+            float sum = 0.0f;
+            for (int i = 0; i < 4; ++i)
+            {
+                float& w = d.mix.w[i]; if (!(w == w) || w < 0.0f) w = 0.0f; if (w > 1.0f) w = 1.0f;
+                w += ((i == mode ? 1.0f : 0.0f) - w) * k; sum += w;
+            }
+            if (sum > 1e-6f) { for (int i = 0; i < 4; ++i) d.mix.w[i] /= sum; } else { d.mix.w[0] = 1.0f; d.mix.w[1] = d.mix.w[2] = d.mix.w[3] = 0.0f; }
+            const float lo = FlightRange(sp.fadeFromMps, 0.0f, 100.0f, 10.0f); float hi = FlightRange(sp.fadeToMps, 0.0f, 100.0f, 20.0f); if (!(hi > lo + 0.1f)) hi = lo + 0.1f;
+            const float fade = mps == mps ? Clamp01f((hi - mps) / (hi - lo)) : 1.0f;
+            const float wh = d.mix.w[caperig::FLY_HOVER], wc = glide ? 0.0f : d.mix.w[caperig::FLY_CRUISE] * fade;
+            const float hzH = FlightRange(sp.hoverHz, 0.0f, 6.0f, 0.0f), hzC = FlightRange(sp.cruiseHz, 0.0f, 6.0f, 0.0f);
+            // the beat's size eases like the poses (a glide <-> cruise switch keeps the weights, so it must not pop the beat in)
+            const float wantDeg = wh * FlightRange(sp.hoverDeg, 0.0f, 45.0f, 0.0f) + wc * FlightRange(sp.cruiseDeg, 0.0f, 45.0f, 0.0f);
+            d.mix.flapDeg += (wantDeg - d.mix.flapDeg) * k;
+            if (!(d.mix.flapDeg > 1e-4f)) d.mix.flapDeg = 0.0f; if (d.mix.flapDeg > 45.0f) d.mix.flapDeg = 45.0f;
+            d.hz = (wh + wc > 1e-6f) ? (wh * hzH + wc * hzC) / (wh + wc) : 0.0f;
+            d.mix.phase += 6.2831853f * d.hz * dt;
+            if (d.mix.phase > 6.2831853f) d.mix.phase = fmodf(d.mix.phase, 6.2831853f);
+            if (!(d.mix.phase == d.mix.phase)) d.mix.phase = 0.0f;
+        }
+        // Flight air (2026-11-30, the user after flying with WASD & Controller Support: a LEAF cape "droops down due to gravity as it
+        // was never wired up to recognize and react as if you're flying"). LEAF's cloth answers the body's motion in the body's frame
+        // (the 2026-11-15 drag frame: no boards at a sprint), so at a steady 9-22 m/s it hangs as if standing. While the wearer flies or
+        // glides, this is the air against the motion as a push (scene units / s^2) for the cloth's wind input: k x speed^2 (m/s^2),
+        // capped at capG g, along -velocity (3D: a dive lifts the cloth, a climb presses it down), eased in and out over easeS. The
+        // velocity is measured from the wearer's scene position (smoothed 0.15 s; a jump over 80 m/s is a teleport and is not
+        // counted); the speed is the host's (WASD's) when given, else the measured one; when the position does not move with the
+        // flight (an engine that moves only the visual), the air comes from the front (fwd). The cloth's own caps and hem guards
+        // still hold. Not flying and eased out: zero, so a host passes nothing extra.
+        struct FlightAirTrack
+        {
+            bool have; V3 last, vel, push; float weight; long teleports, steps;
+            FlightAirTrack() : have(false), last(0, 0, 0), vel(0, 0, 0), push(0, 0, 0), weight(0.0f), teleports(0), steps(0) {}
+        };
+        struct FlightAirSpec { float k, capG, easeS; FlightAirSpec() : k(0.2f), capG(4.0f), easeS(0.4f) {} };
+        inline V3 FlightAirPush(FlightAirTrack& t, const FlightAirSpec& sp, const V3& pScene, const V3& fwdIn, bool flying, float hostMps, float upm, float gameDt)
+        {
+            if (!(gameDt > 0.0f) || !(upm > 1e-4f && upm < 1e6f) || !SpreadFin(pScene)) return t.push;   // paused / junk: as last step
+            const float dt = gameDt < 0.25f ? gameDt : 0.25f;
+            if (!t.have || !(gameDt < 1.0f)) { t.have = true; t.last = pScene; }          // first step or a hitch: restart the measure here
+            else
+            {
+                const V3 v = (pScene - t.last) * (1.0f / (gameDt * upm)); t.last = pScene;
+                if (SpreadFin(v) && Len(v) < 80.0f) t.vel = t.vel + (v - t.vel) * (1.0f - expf(-dt / 0.15f));
+                else ++t.teleports;
+            }
+            if (!SpreadFin(t.vel)) t.vel = V3(0, 0, 0);
+            const float tau = FlightRange(sp.easeS, 0.02f, 10.0f, 0.4f);
+            if (!(t.weight >= 0.0f && t.weight <= 1.0f)) t.weight = 0.0f;
+            t.weight += ((flying ? 1.0f : 0.0f) - t.weight) * (1.0f - expf(-dt / tau));
+            if (!(t.weight > 1e-4f)) { t.weight = 0.0f; t.push = V3(0, 0, 0); return t.push; }
+            ++t.steps;
+            const float meas = Len(t.vel);
+            float spd = (flying && hostMps == hostMps && hostMps >= 0.0f) ? hostMps : meas;
+            if (!(spd >= 0.0f)) spd = 0.0f; if (spd > 80.0f) spd = 80.0f;
+            V3 dir;
+            if (meas > 0.5f && meas >= 0.3f * spd) dir = t.vel * (-1.0f / meas);                // the air against the measured motion
+            else { const float fl = Len(fwdIn); dir = (SpreadFin(fwdIn) && fl > 1e-4f) ? fwdIn * (-1.0f / fl) : V3(0, 0, -1); }   // from the front
+            const float capA = FlightRange(sp.capG, 0.0f, 10.0f, 4.0f) * GRAVITY_MPS2, kk = FlightRange(sp.k, 0.0f, 10.0f, 0.2f);
+            float a = kk * spd * spd; if (a > capA) a = capA;
+            t.push = dir * (a * upm * t.weight);
+            if (!SpreadFin(t.push)) t.push = V3(0, 0, 0);
+            return t.push;
+        }
+        // Sail sway (2026-11-30, the user: the WASD glider "should be effected by LEAF. something very light that makes it look like
+        // it's picking up some wind"). The glider's canopy is a rigid bone mesh (Meitou BoneMesh), so LEAF gives angles for its
+        // turn instead of bending it: a slow breath in pitch (2 deg at full drive, 0.45 + 0.71 Hz, plus 1 deg of world-wind gust at
+        // 1.3 Hz), a roll wander (1.5 deg, 0.33 + 0.9 Hz) and a trailing-edge flutter (1.2 deg per m/s of air + 0.4 per m/s of wind,
+        // at most 10, at 2.5 Hz + 0.25 Hz per m/s, at most 6). drive = (air + wind / 2) / 8 m/s, at most 1.5. Pitch and roll ease
+        // over 0.15 s, the flutter's size over 0.3 s, so nothing snaps. Caps: pitch 4, roll 3, edge 12 deg. Still air: all fade to 0.
+        struct SailTrack
+        {
+            float phase[7]; float pitch, roll, edgeAmp, edge; long steps;
+            SailTrack() : pitch(0.0f), roll(0.0f), edgeAmp(0.0f), edge(0.0f), steps(0) { for (int i = 0; i < 7; ++i) phase[i] = 0.37f * i; }
+        };
+        inline float SailClamp(float v, float c) { return v == v ? (v < -c ? -c : (v > c ? c : v)) : 0.0f; }
+        // out3: pitch, roll, edge (degrees). gameDt <= 0 / NaN: the last angles again.
+        inline void SailSwayStep(SailTrack& s, float airMps, float windMps, float gameDt, float* out3)
+        {
+            for (int i = 0; i < 7; ++i) if (!(s.phase[i] == s.phase[i]) || fabsf(s.phase[i]) > 100.0f) s.phase[i] = 0.0f;
+            s.pitch = SailClamp(s.pitch, 4.0f); s.roll = SailClamp(s.roll, 3.0f);   // NaN -> 0, junk -> the cap
+            if (!(s.edgeAmp >= 0.0f && s.edgeAmp <= 12.0f)) s.edgeAmp = 0.0f; s.edge = SailClamp(s.edge, 12.0f);
+            if (gameDt > 0.0f)
+            {
+                const float dt = gameDt < 0.25f ? gameDt : 0.25f;
+                const float air = FlightRange(airMps, 0.0f, 40.0f, 0.0f), wind = FlightRange(windMps, 0.0f, 40.0f, 0.0f);
+                float drive = (air + 0.5f * wind) / 8.0f; if (drive > 1.5f) drive = 1.5f;
+                static const float hz[7] = { 0.45f, 0.71f, 1.3f, 0.33f, 0.9f, 0.0f, 0.23f };
+                for (int i = 0; i < 7; ++i) if (i != 5) { s.phase[i] += 6.2831853f * hz[i] * dt; if (s.phase[i] > 6.2831853f) s.phase[i] -= 6.2831853f; }
+                const float pitchT = 2.0f * drive * (0.6f * sinf(s.phase[0]) + 0.4f * sinf(s.phase[1])) + 1.0f * (wind / 10.0f < 1.0f ? wind / 10.0f : 1.0f) * sinf(s.phase[2]);
+                const float rollT = 1.5f * drive * (0.7f * sinf(s.phase[3]) + 0.3f * sinf(s.phase[4]));
+                float ampT = 1.2f * air + 0.4f * wind; if (ampT > 10.0f) ampT = 10.0f; ampT *= 0.85f + 0.15f * sinf(s.phase[6]);
+                float f = 2.5f + 0.25f * air; if (f > 6.0f) f = 6.0f;
+                s.phase[5] += 6.2831853f * f * dt; if (s.phase[5] > 6.2831853f) s.phase[5] = fmodf(s.phase[5], 6.2831853f);
+                const float k1 = 1.0f - expf(-dt / 0.15f), k2 = 1.0f - expf(-dt / 0.3f);
+                s.pitch += (pitchT - s.pitch) * k1; s.roll += (rollT - s.roll) * k1; s.edgeAmp += (ampT - s.edgeAmp) * k2;
+                s.pitch = SailClamp(s.pitch, 4.0f); s.roll = SailClamp(s.roll, 3.0f);
+                if (!(s.edgeAmp >= 0.0f)) s.edgeAmp = 0.0f; if (s.edgeAmp > 12.0f) s.edgeAmp = 12.0f;
+                s.edge = SailClamp(s.edgeAmp * sinf(s.phase[5]), 12.0f);
+                ++s.steps;
+            }
+            out3[0] = s.pitch; out3[1] = s.roll; out3[2] = s.edge;
+        }
         // ---------------------------------------------------------------- chains (cloth streamers, Streamer.h)
         inline StreamerParams StrandParams(const Params& P, const caperig::ChainDesc& R, float wpm)
         {

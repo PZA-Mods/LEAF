@@ -186,6 +186,10 @@ namespace
         bool boned, failed, body;                // body: BODY mode (the cape hangs on the character node, body bones copied)
         std::vector<CapeGrid> grids;
         std::vector<CapeChain> chains;
+        // leaf.json on the rig (2026-11-28, PZA's Valkyrie Harness): per-grid feel and the spread (CapeStep.h ApplyFeel / SpreadUpdate,
+        // CapeRig.h MakeSpread), resolved when the grids are built (CapeLeafJson); empty = the cape steps exactly as before
+        std::vector<leaf::capestep::GridFeel> feel; std::vector<leaf::caperig::Spread> spread; leaf::capestep::SpreadDrive drive;
+        leaf::capestep::SpreadSpec sspec; bool anySpread; unsigned long long spreadLogT;
         std::vector<Ogre::OldBone*> bodyDst, bodySrc;   // BODY mode: cape body bones and the wearer's bones they copy
         std::vector<Ogre::OldBone*> skBones;     // the cape skeleton's bones by index
         std::vector<leaf::caperig::Xf> now;      // per cape bone: current model transform (anchors / moving parents, read each frame)
@@ -1875,9 +1879,11 @@ namespace
     struct CapeFrame
     {
         AppearanceBase* ap; const ModelToWorld* m2w; int src; float wpm, dt;
+        float gameDt;   // the unscaled game seconds of this frame (dt is the cloth's, x ClothScale): the spread measures speed over it (2026-11-29)
         Ogre::Vector3 spP, spS; Ogre::Quaternion spQi; leaf::V3 wind; float groundY; bool ground, useCaps;
     };
     static int SafeUpdateCape(Rig& r, const CapeFrame& f);   // after the skinning helpers
+    struct Cape; static void CapeLeafJson(Cape& c);           // leaf.json feel + spread on a rigged cape's grids (after the leaf.json loader)
 
     // ---- wind (user decision 2026-11-04: Kenshi's real direction + our own gentle gusts; src/WindModel.h, tests/test_wind.cpp)
     // Kenshi's direction: WeatherSystem -> active region weather -> weather instance -> getWindDirection, a unit ground
@@ -2750,7 +2756,7 @@ namespace
         if (r.cape.ent && !r.cape.failed)
         {
             CapeFrame cf;
-            cf.ap = ap; cf.m2w = &m2w; cf.src = src; cf.wpm = worldPerModel; cf.dt = dt * s_clothScale;
+            cf.ap = ap; cf.m2w = &m2w; cf.src = src; cf.wpm = worldPerModel; cf.dt = dt * s_clothScale; cf.gameDt = dt;
             cf.spP = spP; cf.spQi = spQi; cf.spS = spS; cf.wind = V3(cgx, 0, cgz);
             cf.groundY = groundY; cf.ground = g_settings.groundCollision; cf.useCaps = g_settings.legCollision;
             if (SafeUpdateCape(r, cf) < 0)
@@ -3079,6 +3085,9 @@ namespace
         bool IsStrips(const Ogre::Entity* e) const { for (size_t i = 0; i < strips.size(); ++i) if (strips[i] == e) return true; return false; }
         std::vector<Ogre::Entity*> cloaks;       // leaf.json "cloak": true -> forceSheet whole-garment draped cloak (2026-11-24 parity)
         bool IsCloak(const Ogre::Entity* e) const { for (size_t i = 0; i < cloaks.size(); ++i) if (cloaks[i] == e) return true; return false; }
+        // leaf.json "pin" / "wrap" (auto-rig v2, 2026-12-01): per worn entity, (pin mode 0..3, wrap); none = the legacy rules
+        std::map<const Ogre::Entity*, std::pair<int, bool> > rigOpts;
+        std::pair<int, bool> RigOpts(const Ogre::Entity* e) const { std::map<const Ogre::Entity*, std::pair<int, bool> >::const_iterator it = rigOpts.find(e); return it == rigOpts.end() ? std::make_pair(0, false) : it->second; }
         std::map<const Ogre::Entity*, std::pair<int, int> > armour;   // worn entity -> (armour class, material), -1 = unknown
         // chest spring (ChestJiggle.h, 2026-11-15): the body skeleton's L / R Boob bones, made manually controlled while it runs
         Ogre::OldSkeletonInstance* chestSk;      // the skeleton the bones below belong to (NULL = not set up)
@@ -3279,9 +3288,9 @@ namespace
         {
             int cls = -1, mat = -1; float kg = -1.0f;
             const int rr = SafeReadArmourClass(c.ch, ATTACH_HAT, cls, mat, kg);
-            if (rr == 1 && cls == leaf::acb::AC_HEAVY)
+            if (rr == 1 && cls >= leaf::acb::AC_MEDIUM)
             {
-                if (meshesLogged++ < 12) { _snprintf_s(b, sizeof(b), _TRUNCATE, "head tails '%s': %s (slot %s) heavy armour - kept still", name, meshName.c_str(), slot); RLog(b); }
+                if (meshesLogged++ < 12) { _snprintf_s(b, sizeof(b), _TRUNCATE, "head tails '%s': %s (slot %s) medium/heavy armour - kept still", name, meshName.c_str(), slot); RLog(b); }
                 return;
             }
             if (rr == 1) c.armour[e] = std::make_pair(cls, mat);
@@ -3333,7 +3342,7 @@ namespace
         c.packs.clear();
         c.heads.clear();
         c.strips.clear();
-        c.cloaks.clear();
+        c.cloaks.clear(); c.rigOpts.clear();
         c.packCaps.clear(); c.packCapsOf = NULL;
         c.armour.clear();
         Ogre::OldSkeletonInstance* sk = ap->getSkeleton();
@@ -3464,6 +3473,7 @@ namespace
                 const leaf::acb::ClassFeel cf = leaf::acb::ClassFeelFor(rr == 1 ? cls : -1, rr == 1 ? mat : -1);
                 if (rr == 1 || feelCls >= 0) c.armour[worn[w]] = std::make_pair(effCls, effMat);
                 if (lrule && lrule->cloak) c.cloaks.push_back(worn[w]);
+                if (lrule && (leaf::data::PinModeOf(lrule) != 0 || lrule->wrap)) c.rigOpts[worn[w]] = std::make_pair(leaf::data::PinModeOf(lrule), lrule->wrap);
                 if (meshesLogged < 12)
                 {
                     _snprintf_s(b, sizeof(b), _TRUNCATE, "cloth scan '%s': %s (slot %s) armour class %s (class %d, material %d, %.1f kg)%s",
@@ -3637,22 +3647,27 @@ namespace
         typedef ogre_unordered_set<Character*>::type CharSet;
         const CharSet& chars = world->getCharacterUpdateList();
         const Ogre::Vector3 cam = world->getCameraPos();   // absolute world, like getPosition (F32)
-        // the nearest CLOTH_MAX_CHARS get scanned; one already scanned stays until it drops out of the nearest
-        // CLOTH_KEEP_CHARS (without this, copies were torn down and rebuilt every few seconds as the camera moved)
+        // the nearest maxC get scanned (configurable via ClothMaxChars; LodUncap=1 removes the cap); one already scanned stays
+        // until it drops out of the nearest keepC (without this, copies were torn down and rebuilt every few seconds as the camera moved)
         struct Cand { Character* c; float d2; };
-        Cand best[CLOTH_KEEP_CHARS]; int nBest = 0;
+        const bool uncap = g_settings.lodUncap;
+        const int maxC = g_settings.clothMaxChars > 0 ? g_settings.clothMaxChars : CLOTH_MAX_CHARS;
+        const int keepC = maxC + (maxC / 2 > 3 ? maxC / 2 : 3);
+        std::vector<Cand> best;
+        if (!uncap) best.reserve((size_t)keepC);
         for (CharSet::const_iterator it = chars.begin(); it != chars.end(); ++it)
         {
             Character* c = *it;
             if (!c || SafeIsPlayerCharacter(c) != 1) continue;
             const float d2 = (c->getPosition() - cam).squaredLength();
-            if (nBest < CLOTH_KEEP_CHARS) { best[nBest].c = c; best[nBest].d2 = d2; ++nBest; }
+            if (uncap || (int)best.size() < keepC) { Cand cd; cd.c = c; cd.d2 = d2; best.push_back(cd); }
             else
             {
-                int worst = 0; for (int i = 1; i < nBest; ++i) if (best[i].d2 > best[worst].d2) worst = i;
+                int worst = 0; for (int i = 1; i < (int)best.size(); ++i) if (best[i].d2 > best[worst].d2) worst = i;
                 if (d2 < best[worst].d2) { best[worst].c = c; best[worst].d2 = d2; }
             }
         }
+        const int nBest = (int)best.size();
         for (int i = 1; i < nBest; ++i)   // nearest first
             for (int j = i; j > 0 && best[j].d2 < best[j - 1].d2; --j) { Cand tmp = best[j]; best[j] = best[j - 1]; best[j - 1] = tmp; }
         for (size_t i = 0; i < s_cloth.size(); ++i) s_cloth[i]->seen = false;
@@ -3660,7 +3675,7 @@ namespace
         {
             ClothScan* cs = NULL;
             for (size_t j = 0; j < s_cloth.size(); ++j) if (s_cloth[j]->ch == best[i].c) { cs = s_cloth[j]; break; }
-            if (!cs && i >= CLOTH_MAX_CHARS) continue;   // 7th-9th nearest: kept if already scanned, never added
+            if (!uncap && !cs && i >= maxC) continue;   // maxC+1..keepC nearest: kept if already scanned, never added
             if (!cs) { cs = new ClothScan(); cs->ch = best[i].c; s_cloth.push_back(cs); }
             cs->seen = true;
             cs->lastNear = GetTickCount64();
@@ -5138,6 +5153,7 @@ namespace
         }
         c.body = all.empty() ? chs[0].mode == leaf::caperig::MODE_BODY : all[0].mode == leaf::caperig::MODE_BODY;
         c.now = all.empty() ? chs[0].bind : all[0].bind;
+        CapeLeafJson(c);
         c.bodyDst.clear(); c.bodySrc.clear(); c.yokeDesc.clear(); c.yokeChecked = 0; c.yokeOff = false;
         std::vector<int> bodyBones;   // every bone with a Kenshi body name (rig bones are LEAF_ names, never body bones)
         for (unsigned short i = 0; i < nb; ++i) if (leaf::caperig::IsBodyBone(pn[i])) bodyBones.push_back(i);
@@ -5642,6 +5658,13 @@ namespace
         }
         else c.cmpGen = 0xFFFFFFFFu;
 
+        float spreadAmount = 0.0f;
+        if (c.anySpread)
+        {   // the wearer's ground speed -> the spread amount (CapeStep.h SpreadUpdate); logged every 10 s while it moves
+            spreadAmount = leaf::capestep::SpreadUpdate(c.drive, c.sspec, mp2.p, f.dt, wpm, f.gameDt);   // speed over game time, not the cloth's scaled dt
+            if (spreadAmount > 0.01f && GetTickCount64() - c.spreadLogT > 10000)
+            { c.spreadLogT = GetTickCount64(); char sb[160]; _snprintf_s(sb, sizeof(sb), _TRUNCATE, "test cape %s: spread %.2f at %.1f m/s", c.meshName.c_str(), spreadAmount, c.drive.speed); RLogCape(sb); }
+        }
         for (size_t g = 0; g < c.grids.size(); ++g)
         {
             CapeGrid& G = c.grids[g]; const leaf::caperig::Desc& R = G.rig;
@@ -5657,7 +5680,9 @@ namespace
                                           gearAll.pack, packFit ? "" : ((r.bulk.pack || r.gearPack) ? ", worn but ignored: CapePack=0" : ", none"), gearAll.over, coatAll, g_settings.capeOverMargin, g_settings.capeOverArmour, gearAll.top);
                 RLogCape(gb);
             }
-            leaf::capestep::GridTargets(R, c.body, c.body ? &c.now[0] : NULL, gearAll, mp2, wpm, topV, fr, tgt);
+            leaf::caperig::Spread* spG = (g < c.feel.size() && c.feel[g].spread && c.spread[g].on) ? &c.spread[g] : NULL;
+            if (spG) spG->amount = spreadAmount;
+            leaf::capestep::GridTargets(R, c.body, c.body ? &c.now[0] : NULL, gearAll, mp2, wpm, topV, fr, tgt, spG);
             if (leaf::capestep::GridEnsure(G.cloth, G.inited, G.lastWpm, R, wpm))
             {
                 char ib[200]; _snprintf_s(ib, sizeof(ib), _TRUNCATE, "test cape: grid '%s' solver ready (%d x %d, %s, %d links ok: %s)", R.name.c_str(), R.rows, R.cols,
@@ -5668,7 +5693,9 @@ namespace
             // poncho's front grid ballooned into an apron at a run): a firmer hold and a leash to the modelled drape (CapeFrontHold /
             // CapeFrontLeash); back grids: CapeBackLeash (off by default); the back panel gives way to the wind (CapeHoldWind),
             // logged every 30 s while it acts
-            const leaf::capestep::HoldUse hu = leaf::capestep::GridTune(G.cloth, R, c.body, c.hold, cp, wpm, fr, tgt, f.wind, capeWind, f.ground, f.groundY);
+            leaf::capestep::Params cpG = cp; float holdG = c.hold, windG = capeWind;   // leaf.json feel on this grid (2026-11-28; none = as before)
+            if (g < c.feel.size()) leaf::capestep::ApplyFeel(cpG, holdG, windG, c.feel[g], spreadAmount);
+            const leaf::capestep::HoldUse hu = leaf::capestep::GridTune(G.cloth, R, c.body, holdG, cpG, wpm, fr, tgt, f.wind, windG, f.ground, f.groundY);
             if (hu.windEased)
             {
                 static unsigned long long s_hwLogT = 0;
@@ -6675,7 +6702,9 @@ namespace
             const bool headRig = !packRig && c.IsHead(src);   // HeadTails: only ever through its tail rig
             const bool stripsRig = !packRig && !headRig && c.IsStrips(src);   // class-kept armour: only ever through its strips-only rig
             const bool cloakRig = !packRig && !headRig && !stripsRig && c.IsCloak(src);   // leaf.json "cloak": true -> forceSheet cloak
-            const int gate = packRig ? 0 : acbp::Gate(src, ap->getBody(), LiveBodySkel(ap), who, headRig ? leaf::acb::KIND_HEAD : (stripsRig ? leaf::acb::KIND_STRIPS : leaf::acb::KIND_GARMENT), cloakRig);
+            const std::pair<int, bool> rigOpt = c.RigOpts(src);   // leaf.json "pin" / "wrap" (auto-rig v2)
+            const int gate = packRig ? 0 : acbp::Gate(src, ap->getBody(), LiveBodySkel(ap), who, headRig ? leaf::acb::KIND_HEAD : (stripsRig ? leaf::acb::KIND_STRIPS : leaf::acb::KIND_GARMENT), cloakRig,
+                                                     rigOpt.first, rigOpt.second);
             if (!packRig && gate == 2) continue;   // its rig is being made: the original stays until then
             if (stripsRig && gate != 1)
             {   // no strip to swing (or no rig budget): the armour keeps Kenshi's own mesh, never a plain copy
@@ -6977,6 +7006,11 @@ namespace
             if (f.ok) RLog(b); else RErr(b);
             for (size_t w = 0; w < f.warnings.size() && w < 5; ++w) RLog(("leaf.json warning: " + f.warnings[w]).c_str());
             for (size_t e = 0; e < f.errors.size() && e < 5; ++e) RErr(("leaf.json: " + f.errors[e]).c_str());
+            {   // "chains" (body chains, 2026-11-27): Meitou only. Kenshi shares one body skeleton per character (F53, F125), so a race body
+                // with its own Sway_ bones does not exist here: parsed (the shared reader checks it), then ignored, once per file
+                int chainRules = 0; for (size_t i = 0; i < f.items.size(); ++i) if (!f.items[i].chains.empty()) ++chainRules;
+                if (chainRules) { char cb[300]; _snprintf_s(cb, sizeof(cb), _TRUNCATE, "leaf.json %s: %d \"chains\" rule(s): Meitou only, ignored", label.c_str(), chainRules); RLog(cb); }
+            }
             for (size_t i = 0; i < f.items.size() && f.ok; ++i)
                 if (!f.items[i].rigMesh.empty())
                 {
@@ -7006,6 +7040,41 @@ namespace
     {
         if (!mesh || !*mesh || s_leafFiles.empty()) return NULL;
         return leaf::data::FindRule(s_leafFiles, mesh, NULL);
+    }
+    // The rule a rigged cape (the rig mesh LEAF draws) comes from: a "rig_mesh" naming it, else one matching it as the worn mesh;
+    // the last file wins (FindRule's order). Then every grid's feel (LeafJson.h RigTuningFor) and spread (2026-11-28).
+    static void CapeLeafJson(Cape& c)
+    {
+        c.feel.assign(c.grids.size(), leaf::capestep::GridFeel()); c.spread.assign(c.grids.size(), leaf::caperig::Spread());
+        c.drive = leaf::capestep::SpreadDrive(); c.sspec = leaf::capestep::SpreadSpec(); c.anySpread = false; c.spreadLogT = 0;
+        std::string base = c.meshName; const size_t sl = base.find_last_of("\\/"); if (sl != std::string::npos) base = base.substr(sl + 1);
+        for (size_t i = 0; i < base.size(); ++i) base[i] = (char)tolower((unsigned char)base[i]);
+        const leaf::data::ItemRule* rule = NULL; std::string from;
+        for (int fi = (int)s_leafFiles.size() - 1; fi >= 0 && !rule; --fi)
+            for (size_t k = 0; k < s_leafFiles[fi].items.size(); ++k)
+                if (s_leafFiles[fi].items[k].rigMesh == base || s_leafFiles[fi].items[k].mesh == base) { rule = &s_leafFiles[fi].items[k]; from = s_leafFiles[fi].label; }
+        if (!rule) return;
+        char b[420];
+        for (size_t g = 0; g < c.grids.size(); ++g)
+        {
+            const leaf::caperig::Desc& R = c.grids[g].rig; leaf::capestep::GridFeel& fe = c.feel[g];
+            const leaf::data::Tuning t = leaf::data::RigTuningFor(*rule, R.name.c_str());
+            if (t.has & leaf::data::H_STIFF) { fe.has |= leaf::capestep::FEEL_STIFF; fe.stiffness = t.stiffness; }
+            if (t.has & leaf::data::H_LOOSE) { fe.has |= leaf::capestep::FEEL_LOOSE; fe.looseness = t.looseness; }
+            if (t.has & leaf::data::H_DRAG) { fe.has |= leaf::capestep::FEEL_DRAG; fe.windDrag = t.windDrag; }
+            if (t.has & leaf::data::H_SWING) { fe.has |= leaf::capestep::FEEL_SWING; fe.maxSwing = t.maxSwingDeg; }
+            if (t.has & leaf::data::H_GRAVITY) { fe.has |= leaf::capestep::FEEL_GRAVITY; fe.gravity = t.gravity; }
+            const float* dir = rule->spread.on ? rule->spread.DirFor(R.name.c_str()) : NULL;
+            std::string why;
+            if (dir && leaf::caperig::MakeSpread(R, leaf::V3(dir[0], dir[1], dir[2]), c.spread[g], why)) { fe.spread = true; fe.holdSpread = rule->spread.hold; c.anySpread = true; }
+            if (!fe.has && !fe.spread && !dir) continue;
+            _snprintf_s(b, sizeof(b), _TRUNCATE, "test cape %s: grid '%s' from %s: feel%s%s%s%s%s; spread %s%s (turn %.0f deg)", c.meshName.c_str(), R.name.c_str(), from.c_str(),
+                        (fe.has & leaf::capestep::FEEL_STIFF) ? " stiffness" : "", (fe.has & leaf::capestep::FEEL_LOOSE) ? " looseness" : "", (fe.has & leaf::capestep::FEEL_SWING) ? " max_swing" : "",
+                        (fe.has & leaf::capestep::FEEL_GRAVITY) ? " gravity" : "", (fe.has & leaf::capestep::FEEL_DRAG) ? " wind_drag" : "",
+                        fe.spread ? "on" : (dir ? "REFUSED: " : "off"), fe.spread ? "" : why.c_str(), c.spread[g].turnDeg);
+            RLogCape(b);
+        }
+        if (c.anySpread) { c.sspec.fromMps = rule->spread.fromMps; c.sspec.fullMps = rule->spread.fullMps; c.sspec.easeS = rule->spread.easeS; }
     }
     static int LeafAutoClothRule(const char* mesh, char* from, size_t fromN)
     {
@@ -7520,7 +7589,7 @@ static int s_lodDistLogs = 0;
 static void LodFrame(GameWorld* world, float realDt, float leafMs)
 {
     const size_t n = s_rigs.size() < (size_t)leaf::lod::MAX_CHARS ? s_rigs.size() : (size_t)leaf::lod::MAX_CHARS;
-    if (!g_settings.lod)
+    if (!g_settings.lod || g_settings.lodUncap)
     {
         for (size_t i = 0; i < s_rigs.size(); ++i) s_rigs[i]->lodTier = leaf::lod::TIER_FULL;
         return;

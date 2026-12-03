@@ -205,16 +205,30 @@ struct LooseParams
                         // 3.0 until 2026-11-15; the Barbarian cloak's hem stops at pelvis - 2.94 (female) / - 2.97 (male), so it
                         // never counted and only its hem moved. tests\sheet_sweep.cpp over all 219 vanilla armour meshes: 2.5
                         // changes none of them (2.0 would turn the captain's longcoats into sheets).
+    float sheetOffAxis; // draped sheet: its piece's centre must sit at least this far (model units, across the ground) from the
+                        // pelvis's vertical line - a cape hangs off the back or a side, a coat wraps the torso (2026-11-29, a tester:
+                        // the Sleeveless Dustcoat F "incredibly broken and glitches around all over the place"). Its whole-garment piece
+                        // centres 0.06 off the line, but 0.9 above the pelvis, in the gap between the body capsules, so the 0.6
+                        // capsule test passed and the coat hung from the collar as a cape: 91% of its vertices cloth, up to 12% pushed
+                        // into the body in one frame. Barbarian cloak 2.4-2.65; the other garments the rule took 0.06-0.3 (that coat,
+                        // Manskin, KenshiRaces' race suits): tests\out\sheet_probe over 222 vanilla + 1,068 Workshop meshes.
     bool forceSheet;    // leaf.json "cloak": true (2026-11-24): whole-garment draped cloak mode. Ramps smoothly from 0 at the
                         // shoulder/collar top down to 0.85 across the whole cloak (including shoulder-wrapping or multi-layer cloaks
                         // like Warlord Cloak that otherwise miss sheetP and tear at the pelvisY cutoff). Default false.
-    LooseParams() : gap(0.3f), fromY(0.0f), legRadius(0.62f), dangle(true), bodyDist(true), legMargin(0.5f), legwearStrips(false), packStraps(false), headTails(false), stripsOnly(false), bodysuitStill(true), sheetBelow(2.5f), forceSheet(false) {}
+    int pinMode;        // 0 = legacy body-relative rules (bit-exact default), 1 = PIN_AUTO (geodesic from body contact + rigid junctions),
+                        // 2 = PIN_TOP (geodesic from top edge of each component), 3 = PIN_RIGID (geodesic from rigid-piece junctions)
+    float pinRamp;      // geodesic distance (model units) over which looseness ramps 0 -> 1 in pinMode != 0 (default 2.5)
+    float pinGap;       // rigid-junction weld distance (model units) for PIN_AUTO / PIN_RIGID (default 0.35)
+    LooseParams() : gap(0.3f), fromY(0.0f), legRadius(0.62f), dangle(true), bodyDist(true), legMargin(0.5f), legwearStrips(false), packStraps(false), headTails(false), stripsOnly(false), bodysuitStill(true), sheetBelow(2.5f), sheetOffAxis(1.0f), forceSheet(false), pinMode(0), pinRamp(2.5f), pinGap(0.35f) {}
 };
+
+enum { PIN_LEGACY = 0, PIN_AUTO = 1, PIN_TOP = 2, PIN_RIGID = 3 };
 
 struct LooseResult
 {
     std::vector<float> loose;        // 0 rigid .. 1 free, per vertex (= the sandbox's g.garmentLoose)
     std::vector<float> dangle;       // the strip / sheet part of it
+    std::vector<float> pinDist;      // geodesic distance from attachment seeds (filled when pinMode != PIN_LEGACY)
     std::vector<int> piece;          // mesh piece per vertex (ClothNet::Pieces)
     std::vector<int> stripPieces;    // pieces the dangler rule took for strips (ascending piece id)
     std::map<int, std::pair<V3, V3> > box;   // piece bounding boxes
@@ -342,7 +356,8 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
             else if (d && lp.packStraps) ++R.packStraps;
             isD[it->first] = d; if (d) { ++R.danglers; R.stripPieces.push_back(it->first); }
             const bool sh = lp.dangle && !lp.packStraps && !lp.stripsOnly && !d && !wrapsLimb && axisD > 0.6f && sz.y >= 8.0f && cnt[it->first] * 20 >= (int)piece.size()
-                         && it->second.second.y > pelvisY + 5.0f && it->second.first.y < pelvisY - lp.sheetBelow;
+                         && it->second.second.y > pelvisY + 5.0f && it->second.first.y < pelvisY - lp.sheetBelow
+                         && (pel < 0 || sqrtf((cen.x - sk.pos[pel].x) * (cen.x - sk.pos[pel].x) + (cen.z - sk.pos[pel].z) * (cen.z - sk.pos[pel].z)) >= lp.sheetOffAxis);
             sheetP[it->first] = sh; if (sh) ++R.sheets;
         }
         if (lp.forceSheet && !lp.packStraps && !lp.stripsOnly)
@@ -451,6 +466,186 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
             if (it->second[it->second.size() / 2] < 0.5f) tightP[it->first] = true;
         }
     }
+    if (lp.pinMode != PIN_LEGACY)
+    {   // Auto-rig v2 (B1 + B3): geodesic attachment-based pin field + shape-based strip/chain detection
+        std::map<long long, int> weldMap;
+        std::vector<int> v2w(n, 0);
+        std::vector<V3> wPos;
+        for (size_t v = 0; v < n; ++v)
+        {
+            const V3& q = gm.pos[v];
+            const long long k = BodyKey((int)floorf(q.x * 100.0f + 0.5f), (int)floorf(q.y * 100.0f + 0.5f), (int)floorf(q.z * 100.0f + 0.5f));
+            std::map<long long, int>::iterator it = weldMap.find(k);
+            if (it == weldMap.end()) { const int id = (int)wPos.size(); weldMap[k] = id; wPos.push_back(q); v2w[v] = id; }
+            else v2w[v] = it->second;
+        }
+        const size_t nw = wPos.size();
+        std::vector<std::vector<std::pair<int, float> > > adj(nw);
+        for (size_t t = 0; t + 2 < gm.tri.size(); t += 3)
+        {
+            const int a = v2w[gm.tri[t]], b = v2w[gm.tri[t + 1]], c = v2w[gm.tri[t + 2]];
+            const int e[3][2] = { { a, b }, { b, c }, { c, a } };
+            for (int k = 0; k < 3; ++k)
+            {
+                const int u = e[k][0], w = e[k][1];
+                if (u == w) continue;
+                const float d = Len(wPos[u] - wPos[w]);
+                adj[u].push_back(std::make_pair(w, d));
+                adj[w].push_back(std::make_pair(u, d));
+            }
+        }
+        std::vector<char> seed(nw, 0);
+        std::map<int, bool> rigidPiece;
+        for (std::map<int, std::pair<V3, V3> >::const_iterator it = R.box.begin(); it != R.box.end(); ++it)
+        {
+            int pc = it->first, tot = 0, close = 0;
+            for (size_t v = 0; v < n; ++v) if (R.piece[v] == pc) { ++tot; if (distV[v] < lp.gap) ++close; }
+            rigidPiece[pc] = wrapsP[pc] || (tot > 0 && close * 2 >= tot);
+        }
+        const float pg = lp.pinGap > 0.05f ? lp.pinGap : 0.35f;
+        std::map<long long, std::vector<int> > rigidGrid;
+        if (lp.pinMode == PIN_AUTO || lp.pinMode == PIN_RIGID)
+        {
+            for (size_t v = 0; v < n; ++v)
+            {
+                if (!rigidPiece[R.piece[v]]) continue;
+                const V3& q = gm.pos[v];
+                rigidGrid[BodyKey((int)floorf(q.x / pg), (int)floorf(q.y / pg), (int)floorf(q.z / pg))].push_back((int)v);
+            }
+        }
+        for (size_t v = 0; v < n; ++v)
+        {
+            const int w = v2w[v];
+            if (lp.pinMode == PIN_AUTO && distV[v] < lp.gap) { seed[w] = 1; continue; }
+            if ((lp.pinMode == PIN_AUTO || lp.pinMode == PIN_RIGID) && !rigidPiece[R.piece[v]] && !rigidGrid.empty())
+            {
+                const V3& q = gm.pos[v];
+                const int cx = (int)floorf(q.x / pg), cy = (int)floorf(q.y / pg), cz = (int)floorf(q.z / pg);
+                bool hit = false;
+                for (int dx = -1; dx <= 1 && !hit; ++dx) for (int dy = -1; dy <= 1 && !hit; ++dy) for (int dz = -1; dz <= 1 && !hit; ++dz)
+                {
+                    std::map<long long, std::vector<int> >::const_iterator it = rigidGrid.find(BodyKey(cx + dx, cy + dy, cz + dz));
+                    if (it == rigidGrid.end()) continue;
+                    for (size_t k = 0; k < it->second.size(); ++k) if (Len(q - gm.pos[it->second[k]]) <= pg) { hit = true; break; }
+                }
+                if (hit) seed[w] = 1;
+            }
+        }
+        for (std::map<int, std::pair<V3, V3> >::const_iterator it = R.box.begin(); it != R.box.end(); ++it)
+        {
+            const int pc = it->first;
+            bool hasSeed = false;
+            if (lp.pinMode != PIN_TOP)
+                for (size_t v = 0; v < n; ++v) if (R.piece[v] == pc && seed[v2w[v]]) { hasSeed = true; break; }
+            if (hasSeed) continue;
+            const float topY = it->second.second.y, h = topY - it->second.first.y;
+            const float cut = topY - (h > 0.2f ? h * 0.12f : 0.05f);
+            for (size_t v = 0; v < n; ++v) if (R.piece[v] == pc && gm.pos[v].y >= cut) seed[v2w[v]] = 1;
+        }
+        std::vector<float> distW(nw, 1e30f);
+        std::vector<std::pair<float, int> > heap;
+        for (size_t w = 0; w < nw; ++w) if (seed[w]) { distW[w] = 0.0f; heap.push_back(std::make_pair(0.0f, (int)w)); }
+        while (!heap.empty())
+        {
+            const std::pair<float, int> cur = heap[0];
+            heap[0] = heap.back(); heap.pop_back();
+            size_t idx = 0;
+            for (;;)
+            {
+                size_t l = idx * 2 + 1, r = l + 1, sm = idx;
+                if (l < heap.size() && (heap[l].first < heap[sm].first || (heap[l].first == heap[sm].first && heap[l].second < heap[sm].second))) sm = l;
+                if (r < heap.size() && (heap[r].first < heap[sm].first || (heap[r].first == heap[sm].first && heap[r].second < heap[sm].second))) sm = r;
+                if (sm == idx) break;
+                std::swap(heap[idx], heap[sm]); idx = sm;
+            }
+            if (cur.first > distW[cur.second] + 1e-6f) continue;
+            const std::vector<std::pair<int, float> >& nb = adj[cur.second];
+            for (size_t i = 0; i < nb.size(); ++i)
+            {
+                const int nxt = nb[i].first; const float nd = cur.first + nb[i].second;
+                if (nd + 1e-6f < distW[nxt])
+                {
+                    distW[nxt] = nd;
+                    heap.push_back(std::make_pair(nd, nxt));
+                    size_t c = heap.size() - 1;
+                    while (c > 0)
+                    {
+                        size_t p = (c - 1) / 2;
+                        if (heap[c].first < heap[p].first || (heap[c].first == heap[p].first && heap[c].second < heap[p].second)) { std::swap(heap[c], heap[p]); c = p; }
+                        else break;
+                    }
+                }
+            }
+        }
+        R.pinDist.assign(n, 0.0f);
+        const float ramp = lp.pinRamp > 0.1f ? lp.pinRamp : 2.5f;
+        for (size_t v = 0; v < n; ++v)
+        {
+            const float d = distW[v2w[v]] < 1e20f ? distW[v2w[v]] : 0.0f;
+            R.pinDist[v] = d;
+            float t = d / ramp; if (t < 0.0f) t = 0.0f; if (t > 1.0f) t = 1.0f;
+            R.loose[v] = t * t * (3.0f - 2.0f * t);
+            if (R.footwear) R.loose[v] = 0.0f;
+        }
+        R.stripPieces.clear(); R.danglers = 0;
+        std::vector<int> comp(nw, -1); int nComp = 0;
+        std::vector<int> qbuf;
+        for (size_t w = 0; w < nw; ++w)
+        {
+            if (comp[w] >= 0 || !(distW[w] > 0.05f && distW[w] < 1e20f)) continue;
+            comp[w] = nComp; qbuf.clear(); qbuf.push_back((int)w);
+            for (size_t qi = 0; qi < qbuf.size(); ++qi)
+            {
+                const std::vector<std::pair<int, float> >& nb = adj[qbuf[qi]];
+                for (size_t i = 0; i < nb.size(); ++i)
+                {
+                    const int nxt = nb[i].first;
+                    if (comp[nxt] < 0 && distW[nxt] > 0.05f && distW[nxt] < 1e20f) { comp[nxt] = nComp; qbuf.push_back(nxt); }
+                }
+            }
+            ++nComp;
+        }
+        int nextPiece = 0; for (size_t v = 0; v < n; ++v) if (R.piece[v] >= nextPiece) nextPiece = R.piece[v] + 1;
+        for (int ci = 0; ci < nComp; ++ci)
+        {
+            std::vector<int> vs; float maxD = 0.0f;
+            for (size_t v = 0; v < n; ++v) if (comp[v2w[v]] == ci) { vs.push_back((int)v); if (R.pinDist[v] > maxD) maxD = R.pinDist[v]; }
+            if (vs.size() < 12 || maxD < 0.8f) continue;
+            std::vector<float> widths;
+            for (int sl = 1; sl <= 4; ++sl)
+            {
+                const float d0 = maxD * (sl - 0.5f) / 5.0f, d1 = maxD * (sl + 0.5f) / 5.0f;
+                V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f); int sc = 0;
+                for (size_t i = 0; i < vs.size(); ++i)
+                {
+                    const int v = vs[i]; if (R.pinDist[v] < d0 || R.pinDist[v] > d1) continue;
+                    const V3& p = gm.pos[v];
+                    if (p.x < lo.x) lo.x = p.x; if (p.y < lo.y) lo.y = p.y; if (p.z < lo.z) lo.z = p.z;
+                    if (p.x > hi.x) hi.x = p.x; if (p.y > hi.y) hi.y = p.y; if (p.z > hi.z) hi.z = p.z;
+                    ++sc;
+                }
+                if (sc >= 2) widths.push_back(Len(hi - lo));
+            }
+            if (widths.empty()) continue;
+            std::sort(widths.begin(), widths.end());
+            const float medW = widths[widths.size() / 2];
+            if (maxD >= 2.2f * (medW > 0.05f ? medW : 0.05f) && medW < 1.8f)
+            {
+                V3 lo = gm.pos[vs[0]], hi = gm.pos[vs[0]];
+                for (size_t i = 0; i < vs.size(); ++i)
+                {
+                    const int v = vs[i]; const V3& p = gm.pos[v];
+                    R.piece[v] = nextPiece;
+                    if (p.x < lo.x) lo.x = p.x; if (p.y < lo.y) lo.y = p.y; if (p.z < lo.z) lo.z = p.z;
+                    if (p.x > hi.x) hi.x = p.x; if (p.y > hi.y) hi.y = p.y; if (p.z > hi.z) hi.z = p.z;
+                }
+                R.box[nextPiece] = std::make_pair(lo, hi);
+                R.stripPieces.push_back(nextPiece); ++R.danglers; ++nextPiece;
+            }
+        }
+        if (R.footwear) { R.stripPieces.clear(); R.danglers = 0; }
+        return;
+    }
     for (size_t v = 0; v < n; ++v)
     {
         const V3& q = gm.pos[v];
@@ -477,6 +672,7 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
         if (R.footwear) lv = 0;
         R.loose[v] = lv;
     }
+    if (R.footwear) { R.stripPieces.clear(); R.danglers = 0; }
 }
 
 // ------------------------------------------------------------------ the rig
@@ -494,9 +690,10 @@ struct Params
     float minWeight;     // weights below this are dropped (then the rest renormalised)
     int minGridVerts;    // a span with fewer loose vertices is not rigged (its vertices keep their own weights)
     int maxTries;        // budget loop
+    bool wrapGrids;      // true = keep 360-deg spans (>= 330 deg) as one cylindrical wrapped grid (no unjoined seam)
     Params() : cell(2.0f), minLoose(0.05f), spanMaxDeg(150.0f), fullClothRow(0.0f), gapDeg(15.0f), maxRows(rig::MAX_ROWS), maxCols(rig::MAX_COLS),
                maxGrids(rig::MAX_RIGS), maxChains(rig::MAX_RIGS), maxChainLinks(8), boneLimit(SKIN_BONES), maxWeights(MAX_W),
-               minWeight(0.01f), minGridVerts(12), maxTries(16) {}
+               minWeight(0.01f), minGridVerts(12), maxTries(16), wrapGrids(false) {}
 };
 
 struct Bone
@@ -522,7 +719,8 @@ struct Grid
     V3 out;                  // outward direction (model space) at the span's middle: GridCloth's "back"
     float a0, a1;            // span, radians around the body axis (a0 may be < 0 / a1 > 2 pi: unwrapped)
     int verts;
-    Grid() : rows(0), cols(0), out(0, 0, 1), a0(0), a1(0), verts(0) {}
+    bool wrap;               // true = cylindrical wrap (column cols-1 links to column 0 in GridCloth)
+    Grid() : rows(0), cols(0), out(0, 0, 1), a0(0), a1(0), verts(0), wrap(false) {}
 };
 
 struct Chain { std::string name; std::vector<int> bone; int piece, verts; float length; Chain() : piece(-1), verts(0), length(0) {} };
@@ -654,7 +852,7 @@ namespace detail
         return m;
     }
 
-    struct Span { float a0, a1; std::vector<int> verts; };
+    struct Span { float a0, a1; bool wrap; std::vector<int> verts; Span() : a0(0), a1(0), wrap(false) {} };
     struct Cand { int b; float w; };
     inline bool CandLess(const Cand& a, const Cand& b) { return a.w > b.w || (a.w == b.w && a.b < b.b); }
 }
@@ -687,7 +885,14 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
             const int pc = order[i].second;
             std::map<int, std::pair<V3, V3> >::const_iterator bx = L.box.find(pc);
             if (bx == L.box.end()) continue;
-            const float top = bx->second.second.y, bot = bx->second.first.y, len = top - bot;
+            const bool useGeo = L.pinDist.size() == n;
+            float top = bx->second.second.y, bot = bx->second.first.y, len = top - bot;
+            float minD = 1e9f, maxD = 0.0f;
+            if (useGeo)
+            {
+                for (size_t v = 0; v < n; ++v) if (L.piece[v] == pc) { if (L.pinDist[v] < minD) minD = L.pinDist[v]; if (L.pinDist[v] > maxD) maxD = L.pinDist[v]; }
+                len = maxD - minD;
+            }
             if (!(len > 1e-3f)) { ++R.rep.stripsSkipped; continue; }
             const float chainCell = cell * 0.35f > 0.4f ? cell * 0.35f : 0.4f;
             int N = (int)floorf(len / chainCell + 0.5f) + 1; if (N < 2) N = 2; if (N > P.maxChainLinks) N = P.maxChainLinks; if (N > rig::MAX_CHAIN) N = rig::MAX_CHAIN;
@@ -697,10 +902,20 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
             const V3 boxC = (bx->second.first + bx->second.second) * 0.5f;
             for (int k = 0; k < N; ++k)
             {
-                const float y = top - len * k / (float)(N - 1), dy = len / (float)(N - 1) * 0.75f;
-                V3 s(0, 0, 0); int c = 0;
-                for (size_t v = 0; v < n; ++v) if (L.piece[v] == pc && fabsf(gm.pos[v].y - y) <= dy) { s = s + gm.pos[v]; ++c; }
-                lp[k] = c ? V3(s.x / c, y, s.z / c) : V3(boxC.x, y, boxC.z);
+                if (useGeo)
+                {
+                    const float d = minD + len * k / (float)(N - 1), dd = len / (float)(N - 1) * 0.75f;
+                    V3 s(0, 0, 0); int c = 0;
+                    for (size_t v = 0; v < n; ++v) if (L.piece[v] == pc && fabsf(L.pinDist[v] - d) <= dd) { s = s + gm.pos[v]; ++c; }
+                    lp[k] = c ? s * (1.0f / (float)c) : boxC;
+                }
+                else
+                {
+                    const float y = top - len * k / (float)(N - 1), dy = len / (float)(N - 1) * 0.75f;
+                    V3 s(0, 0, 0); int c = 0;
+                    for (size_t v = 0; v < n; ++v) if (L.piece[v] == pc && fabsf(gm.pos[v].y - y) <= dy) { s = s + gm.pos[v]; ++c; }
+                    lp[k] = c ? V3(s.x / c, y, s.z / c) : V3(boxC.x, y, boxC.z);
+                }
             }
             for (int k = 0; k < N; ++k)
             {
@@ -713,7 +928,7 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
                 if (L.piece[v] != pc) continue;
                 taken[v] = 1;
                 if (!(L.loose[v] > P.minLoose)) continue;
-                float t = (top - gm.pos[v].y) / len * (N - 1); if (t < 0) t = 0; if (t > N - 1) t = (float)(N - 1);
+                float t = (useGeo ? (L.pinDist[v] - minD) : (top - gm.pos[v].y)) / len * (N - 1); if (t < 0) t = 0; if (t > N - 1) t = (float)(N - 1);
                 int i0 = (int)floorf(t); if (i0 > N - 2) i0 = N - 2; const float ft = t - i0;
                 cb[v * MAX_W] = ch.bone[i0]; cw[v * MAX_W] = 1.0f - ft;
                 cb[v * MAX_W + 1] = ch.bone[i0 + 1]; cw[v * MAX_W + 1] = ft;
@@ -722,9 +937,10 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
             R.chains.push_back(ch); ++made;
         }
     }
-    // ---- spans of loose cloth around the body
+    // ---- spans of loose cloth around the body (stripsOnly never builds grids from leftover strip pieces)
     std::vector<int> cand; std::vector<float> ang(n, 0.0f);
-    for (size_t v = 0; v < n; ++v) if (!taken[v] && L.loose[v] > P.minLoose) { cand.push_back((int)v); ang[v] = Angle(gm.pos[v], axis); }
+    if (!P.loose.stripsOnly)
+        for (size_t v = 0; v < n; ++v) if (!taken[v] && L.loose[v] > P.minLoose) { cand.push_back((int)v); ang[v] = Angle(gm.pos[v], axis); }
     std::vector<Span> spans;
     if (!cand.empty())
     {
@@ -763,10 +979,13 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
             }
             if (s.verts.empty()) continue;
             s.a0 += base; s.a1 += base;
-            const float ext = s.a1 - s.a0, maxE = P.spanMaxDeg * 0.01745329f;
-            int parts = maxE > 0.01f ? (int)ceilf(ext / maxE - 1e-4f) : 1; if (parts < 1) parts = 1;
+            const float ext = s.a1 - s.a0;
+            const float effMaxDeg = (P.loose.forceSheet && P.spanMaxDeg < 220.0f) ? 220.0f : P.spanMaxDeg;
+            const float maxE = effMaxDeg * 0.01745329f;
+            const bool doWrap = P.wrapGrids && ext >= 5.75959f;   // >= 330 deg: one seamless cylindrical grid
+            int parts = doWrap ? 1 : (maxE > 0.01f ? (int)ceilf(ext / maxE - 1e-4f) : 1); if (parts < 1) parts = 1;
             std::vector<Span> part(parts);
-            for (int k = 0; k < parts; ++k) { part[k].a0 = s.a0 + ext * k / parts; part[k].a1 = s.a0 + ext * (k + 1) / parts; }
+            for (int k = 0; k < parts; ++k) { part[k].a0 = s.a0 + ext * k / parts; part[k].a1 = s.a0 + ext * (k + 1) / parts; part[k].wrap = doWrap; }
             for (size_t i = 0; i < s.verts.size(); ++i)
             {
                 float u = ang[s.verts[i]] - s.a0; while (u < -1e-4f) u += 6.2831853f; while (u > 6.2831853f) u -= 6.2831853f;
@@ -793,7 +1012,7 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
     for (size_t si = 0; si < spans.size(); ++si)
     {
         const Span& s = spans[si];
-        Grid gr; gr.name = R.name + "_g" + Num((int)si); gr.verts = (int)s.verts.size();
+        Grid gr; gr.name = R.name + "_g" + Num((int)si); gr.verts = (int)s.verts.size(); gr.wrap = s.wrap;
         float ext = s.a1 - s.a0;
         std::vector<float> rad; for (size_t i = 0; i < s.verts.size(); ++i) { const V3 d = gm.pos[s.verts[i]] - axis; rad.push_back(sqrtf(d.x * d.x + d.z * d.z)); }
         const float rMed = Median(rad, 1.0f);
@@ -831,18 +1050,30 @@ inline void BuildPass(const Garment& gm, const Skeleton& sk, const Params& P, fl
         int Rr = (int)floorf(hMed / cell + 0.5f) + 1; if (Rr < 2) Rr = 2; if (Rr > P.maxRows) Rr = P.maxRows;
         gr.rows = Rr; gr.cols = C;
         std::vector<V3> gp(Rr * C);
+        // O(V) column-bucketed radius medians (same condition as nested loop, avoids O(R*C*V) on 300k-vert meshes)
+        std::vector<std::vector<int> > colVerts(C);
+        for (size_t i = 0; i < s.verts.size(); ++i)
+        {
+            const float u = ua[i] / sp;
+            int c0 = (int)floorf(u - 0.75f); if (c0 < 0) c0 = 0;
+            int c1 = (int)ceilf(u + 0.75f); if (c1 >= C) c1 = C - 1;
+            for (int c = c0; c <= c1; ++c)
+                if (fabsf(ua[i] - sp * c) <= sp * 0.75f) colVerts[c].push_back((int)i);
+        }
         for (int c = 0; c < C; ++c)
         {
-            std::vector<float> colR;
-            for (size_t i = 0; i < s.verts.size(); ++i) if (fabsf(ua[i] - sp * c) <= sp * 0.75f) colR.push_back(rad[i]);
+            const std::vector<int>& cv = colVerts[c];
+            std::vector<float> colR; colR.reserve(cv.size());
+            for (size_t j = 0; j < cv.size(); ++j) colR.push_back(rad[cv[j]]);
             const float cMed = Median(colR, rMed);
             const float th = a0 + sp * c;
             for (int r = 0; r < Rr; ++r)
             {
                 const float y = top[c] - (top[c] - bot[c]) * r / (float)(Rr - 1), dy = (top[c] - bot[c]) / (float)(Rr - 1);
+                const float band = dy * 0.75f > 0.25f ? dy * 0.75f : 0.25f;
                 std::vector<float> cr;
-                for (size_t i = 0; i < s.verts.size(); ++i)
-                    if (fabsf(ua[i] - sp * c) <= sp * 0.75f && fabsf(gm.pos[s.verts[i]].y - y) <= (dy * 0.75f > 0.25f ? dy * 0.75f : 0.25f)) cr.push_back(rad[i]);
+                for (size_t j = 0; j < cv.size(); ++j)
+                    if (fabsf(gm.pos[s.verts[cv[j]]].y - y) <= band) cr.push_back(rad[cv[j]]);
                 const float rr = Median(cr, cMed);
                 gp[r * C + c] = V3(axis.x + sinf(th) * rr, y, axis.z + cosf(th) * rr);
             }

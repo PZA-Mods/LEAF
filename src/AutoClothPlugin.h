@@ -24,7 +24,8 @@ void SetHost(ReadFn read, LogFn log, LogFn err);
 void Frame(float dt);
 // kind (acb::KIND_*, AutoClothGame.h): 0 garment; 1 = a rigid backpack (PackSway): its rig holds only the strap tassels
 // (LooseParams::packStraps, 2026-11-15); 2 = headwear: only its tails (LooseParams::headTails, 2026-11-16). A bool true still means pack.
-int  Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodySk, const char* who, int kind = 0, bool forceSheet = false);
+int  Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodySk, const char* who, int kind = 0, bool forceSheet = false,
+           int pinMode = 0, bool wrap = false);   // pinMode / wrap: leaf.json "pin" / "wrap" (auto-rig v2; 0 / false = the legacy rules)
 std::string RigMesh(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk);
 void* Attach(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk, Ogre::Entity* copy, Ogre::OldSkeletonInstance* copySk, const char* who);
 // m2s: the copy's host node, model -> scene: position (3), orientation (w, x, y, z), uniform scale; wind: scene units / s^2

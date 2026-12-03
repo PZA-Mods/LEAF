@@ -448,7 +448,7 @@ void Frame(float dt)
     Collect();
 }
 
-int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodySk, const char* who, int kind, bool forceSheet)
+int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodySk, const char* who, int kind, bool forceSheet, int pinMode, bool wrap)
 {
     if (!g_settings.autoClothRoute || g_settings.clothCopyMethod != 1 || s_halted) return 0;
     std::string mesh, skel;
@@ -467,6 +467,9 @@ int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodyS
         acb::Job* j = new acb::Job();
         j->garmentFile = mesh; j->garmentSkelName = link; j->bodySkelName = skel;
         acb::JobParams(g_settings, kind, j->P, forceSheet);   // AutoClothGame.h: the same recipe the sandbox's game mode uses
+        // leaf.json "pin" / "wrap" (auto-rig v2, 2026-12-01; RigCache keys them only when set, so other garments' rigs stay as they were)
+        if (pinMode >= 1 && pinMode <= 3) j->P.loose.pinMode = pinMode;
+        if (wrap) j->P.wrapGrids = true;
         j->cacheDir = CacheDir(); j->cacheCap = (unsigned long long)g_settings.autoRigCacheMB * 1024ULL * 1024ULL;
         const int rm = s_read ? s_read(mesh, j->mesh) : -1;
         if (!link.empty() && _stricmp(link.c_str(), skel.c_str()) != 0 && s_read) s_read(link, j->garmentSkel);
@@ -750,7 +753,7 @@ std::string PackMesh(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk, const
 namespace leaf { namespace acbp {
 void SetHost(ReadFn, LogFn, LogFn) {}
 void Frame(float) {}
-int  Gate(Ogre::Entity*, Ogre::Entity*, Ogre::OldSkeletonInstance*, const char*, int, bool) { return 0; }
+int  Gate(Ogre::Entity*, Ogre::Entity*, Ogre::OldSkeletonInstance*, const char*, int, bool, int, bool) { return 0; }
 std::string RigMesh(Ogre::Entity*, Ogre::OldSkeletonInstance*) { return std::string(); }
 void* Attach(Ogre::Entity*, Ogre::OldSkeletonInstance*, Ogre::Entity*, Ogre::OldSkeletonInstance*, const char*) { return 0; }
 int  Pose(void*, Ogre::Entity*, Ogre::Entity*, const float*, const float*, float, const float*, const char*, int, int, int, const float*, int, bool) { return -1; }

@@ -79,6 +79,9 @@ inline unsigned long long HashParams(const autorig::Params& p)
     if (p.loose.bodysuitStill) h = FnvI(0xB0D5, h); // 2026-11-21, bodysuits keep still (on by default: every key changes once, so no old skin-suit rig stays a hit)
     if (p.loose.sheetBelow != 3.0f) h = FnvF(p.loose.sheetBelow, FnvI(0x5EE7, h));   // 2026-11-15, draped-sheet reach (default now 2.5: every key changes once, so no old cloak rig stays a hit)
     if (p.loose.forceSheet) h = FnvI(0xC10A, h);   // 2026-11-24, leaf.json "cloak": true whole-garment draped sheet; only when on
+    if (p.loose.sheetOffAxis > 0.0f) h = FnvF(p.loose.sheetOffAxis, FnvI(0x5EAA, h));   // 2026-11-29, a draped sheet hangs off the body's axis (default 1.0: every key changes once, so no old coat-as-sheet rig, the Sleeveless Dustcoat F, stays a hit)
+    if (p.loose.pinMode != 0) h = FnvF(p.loose.pinRamp, FnvF(p.loose.pinGap, FnvI(p.loose.pinMode, FnvI(0x91A0, h))));   // auto-rig v2 geodesic pinning; only when on
+    if (p.wrapGrids) h = FnvI(0x3A99, h);   // auto-rig v2 cylindrical wrap grids; only when on
     return h;
 }
 

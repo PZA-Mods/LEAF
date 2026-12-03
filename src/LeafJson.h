@@ -344,6 +344,7 @@ inline bool Parse(const char* data, size_t len, Doc& doc, const Limits& lim = Li
 // =====================================================================================================================
 namespace leaf { namespace data {
 
+enum { MAX_CHAINS = 8, CHAIN_PREFIX_MAX = 47 };
 enum { SCHEMA = 1, MAX_ITEMS = 512, MAX_CREDITS = 32, MAX_ATTACH = 8, MAX_RIG_TUNING = 16, MAX_PINS = 64,
        MAX_MESSAGES = 64, PIN_ROWS = 14, PIN_COLS = 12, PIN_LINKS = 32, ATTACH_LINKS = 32 };
 
@@ -360,7 +361,7 @@ struct Pins
 struct Tuning
 {
     unsigned has;                 // H_* flags: which fields the file set
-    std::string preset;           // "default" | "cape" | "heavy_cloak" | "light_cloth" | "bead_strand" | "hair"
+    std::string preset;           // "default" | "cape" | "heavy_cloak" | "light_cloth" | "bead_strand" | "hair" | "tail" | "cable"
     float stiffness, looseness;   // 0..1
     float windDrag;               // 0..4 (air drag; beads ~0.05, cloth ~1)
     float maxSwingDeg;            // 0..180
@@ -397,6 +398,32 @@ struct Attach                                   // a chain LEAF builds itself (n
     Attach() : links(0), length(0) { offset[0] = offset[1] = offset[2] = 0; }
 };
 
+// "spread" (2026-11-28, PZA's Valkyrie Harness): a hand rig's grids turned open by the wearer's speed (CapeRig.h MakeSpread,
+// CapeStep.h SpreadUpdate): folded below from_speed, fully open at full_speed and above (m/s), eased over ease seconds; while
+// open the grid's shape hold moves toward hold. rigs: per grid name, the direction its long axis points when open (model space:
+// +x the wearer's left, +y up, +z front).
+struct SpreadDir { std::string rig; float dir[3]; SpreadDir() { dir[0] = dir[1] = dir[2] = 0; } };
+struct SpreadRule
+{
+    bool on; float fromMps, fullMps, easeS, hold;
+    std::vector<SpreadDir> rigs;
+    SpreadRule() : on(false), fromMps(3.5f), fullMps(6.0f), easeS(0.4f), hold(0.5f) {}
+    const float* DirFor(const char* rig) const { if (!rig) return 0; for (size_t i = 0; i < rigs.size(); ++i) if (rigs[i].rig == rig) return rigs[i].dir; return 0; }
+};
+
+// "flight" (2026-11-29, PZA's Valkyrie Harness + WASD and Controller Support's flight; CapeRig.h FlightSpread, CapeStep.h
+// FlightUpdate): while the wearer flies, the spreading grids hover fully open with a beat, sweep to "cruise" and tuck to "dive"
+// (their own directions per grid; a grid not named keeps the open pose). Needs "spread" (the open pose and the grids that move).
+struct FlightRule
+{
+    bool on; float easeS, hoverHz, hoverDeg, cruiseHz, cruiseDeg, fadeFromMps, fadeToMps;
+    std::vector<SpreadDir> cruise, dive;
+    FlightRule() : on(false), easeS(0.3f), hoverHz(4.0f), hoverDeg(25.0f), cruiseHz(2.0f), cruiseDeg(8.0f), fadeFromMps(10.0f), fadeToMps(20.0f) {}
+    static const float* Find(const std::vector<SpreadDir>& v, const char* rig) { if (!rig) return 0; for (size_t i = 0; i < v.size(); ++i) if (v[i].rig == rig) return v[i].dir; return 0; }
+    const float* CruiseFor(const char* rig) const { return Find(cruise, rig); }
+    const float* DiveFor(const char* rig) const { return Find(dive, rig); }
+};
+
 struct ItemRule
 {
     std::string mesh, item;                     // mesh file name (lower-case, no folder) and/or item string id
@@ -407,12 +434,48 @@ struct ItemRule
                                                 // armour-class rule and the 10% looseness gate; LEAF.ini's auto-cloth switch still applies)
     std::string feel;                           // optional "cloth" | "light" | "medium" | "heavy": overrides FCS armour class tuning
     bool cloak;                                 // optional true: whole-garment draped cloak sheet mode (AutoRig forceSheet + cape-level hem flutter)
+    std::string pin;                            // optional "auto" | "top" | "rigid": Auto-Rig v2 geodesic attachment pinning
+    bool wrap;                                  // optional true: seamless cylindrical wrapped grid for 360-deg skirts/ponchos
     Tuning tuning;                              // for every rig of the item
     std::vector<RigTuning> rigs;                // per rig name (or "*")
     std::vector<Attach> attach;
+    std::vector<std::string> chains;            // "chains" (2026-11-27, Meitou only): lower-case bone-name prefixes of the BODY mesh's own
+                                                // chains (Meitou's Sway_ convention) LEAF drives; at most MAX_CHAINS, each 1..47 characters
+    SpreadRule spread;                          // optional "spread" (hand rigs)
+    FlightRule flight;                          // optional "flight" (hand rigs with a spread; 2026-11-29)
     int line;
-    ItemRule() : use(USE_DEFAULT), autocloth(-1), cloak(false), line(0) {}
+    ItemRule() : use(USE_DEFAULT), autocloth(-1), cloak(false), wrap(false), line(0) {}
 };
+
+// "chains": the index of the first prefix that a body bone's name starts with (case ignored, like Meitou's Sway_), or -1.
+inline int ChainOf(const ItemRule* r, const char* bone)
+{
+    if (!r || !bone) return -1;
+    for (size_t i = 0; i < r->chains.size(); ++i)
+    {
+        const std::string& p = r->chains[i];
+        size_t j = 0;
+        for (; j < p.size(); ++j)
+        {
+            char c = bone[j];
+            if (!c) break;
+            if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            if (c != p[j]) break;
+        }
+        if (!p.empty() && j == p.size()) return (int)i;
+    }
+    return -1;
+}
+
+// Optional "pin" mode -> AutoRig PinMode (0 legacy, 1 auto, 2 top, 3 rigid).
+inline int PinModeOf(const ItemRule* r)
+{
+    if (!r || r->pin.empty()) return 0;
+    if (r->pin == "auto") return 1;
+    if (r->pin == "top") return 2;
+    if (r->pin == "rigid") return 3;
+    return 0;
+}
 
 // Optional "feel" override -> armour class index (0 cloth, 1 light, 2 medium, 3 heavy), or -1 if unset / unknown.
 inline int FeelClassOf(const ItemRule* r)
@@ -533,9 +596,9 @@ struct Ctx
         if ((k = d.Find(obj, "preset")) >= 0)
         {
             std::string p; if (!Str(k, "preset", p, err)) return false;
-            static const char* const presets[] = { "default", "cape", "heavy_cloak", "light_cloth", "bead_strand", "hair", 0 };
+            static const char* const presets[] = { "default", "cape", "heavy_cloak", "light_cloth", "bead_strand", "hair", "tail", "cable", 0 };
             bool ok = false; for (int j = 0; presets[j]; ++j) if (p == presets[j]) ok = true;
-            if (!ok) Msg(f.warnings, k, "unknown preset \"%s\" (known: default, cape, heavy_cloak, light_cloth, bead_strand, hair); ignored", p.c_str());
+            if (!ok) Msg(f.warnings, k, "unknown preset \"%s\" (known: default, cape, heavy_cloak, light_cloth, bead_strand, hair, tail, cable); ignored", p.c_str());
             else { t.preset = p; t.has |= H_PRESET; }
         }
         if ((k = d.Find(obj, "stiffness")) >= 0) { if (!Num(k, "stiffness", 0, 1, t.stiffness, err)) return false; t.has |= H_STIFF; }
@@ -566,11 +629,97 @@ struct Ctx
         for (size_t i = 0; i < s.size(); ++i) { const char c = s[i]; if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false; }
         return true;
     }
+    // "spread" (2026-11-29, Gemini review): a bad spread is a warning and the spread is ignored; the item and its other keys
+    // stay (the C# reader does the same). The cloth just hangs as it did before the key existed.
+    bool SpreadBlock(int k, ItemRule& it, std::string& err)
+    {
+        if (d[k].type != json::T_OBJ) { err = "\"spread\" must be an object: {\"rigs\": {\"<grid>\": [x, y, z]}, \"from_speed\", \"full_speed\", \"ease\", \"hold\"}"; return false; }
+        static const char* const sk[] = { "rigs", "from_speed", "full_speed", "ease", "hold", 0 };
+        Unknown(k, sk, "\"spread\"");
+        SpreadRule& sr = it.spread; int q;
+        if ((q = d.Find(k, "from_speed")) >= 0 && !Num(q, "from_speed", 0.0f, 30.0f, sr.fromMps, err)) return false;
+        if ((q = d.Find(k, "full_speed")) >= 0 && !Num(q, "full_speed", 0.0f, 30.0f, sr.fullMps, err)) return false;
+        if ((q = d.Find(k, "ease")) >= 0 && !Num(q, "ease", 0.02f, 10.0f, sr.easeS, err)) return false;
+        if ((q = d.Find(k, "hold")) >= 0 && !Num(q, "hold", 0.0f, 1.0f, sr.hold, err)) return false;
+        if (sr.fullMps < sr.fromMps + 0.05f) { Msg(f.warnings, k, "\"spread\": full_speed %.2f must be above from_speed %.2f; full_speed set to from_speed + 0.5", sr.fullMps, sr.fromMps); sr.fullMps = sr.fromMps + 0.5f; }
+        if ((q = d.Find(k, "rigs")) < 0 || d[q].type != json::T_OBJ) { err = "\"spread\" needs \"rigs\": {\"<grid name>\": [x, y, z]}"; return false; }
+        if (d[q].count > MAX_RIG_TUNING) { json::detail::Fmt(err, "\"spread\".\"rigs\" has more than %d entries", (int)MAX_RIG_TUNING); return false; }
+        for (int r = d[q].first; r >= 0; r = d[r].next)
+        {
+            if (!d[r].key.empty() && d[r].key[0] == '_') continue;
+            if (d[r].key == "*" || !RigName(d[r].key)) { json::detail::Fmt(err, "spread rig name \"%s\" must be 1..47 characters from A-Z a-z 0-9 _ -", d[r].key.c_str()); return false; }
+            if (d[r].type != json::T_ARR || d[r].count != 3) { json::detail::Fmt(err, "\"spread\".\"rigs\".\"%s\" must be [x, y, z]", d[r].key.c_str()); return false; }
+            SpreadDir sd; sd.rig = d[r].key;
+            int j = 0; for (int e = d[r].first; e >= 0; e = d[e].next, ++j) if (!Num(e, "spread direction", -1.0f, 1.0f, sd.dir[j], err)) return false;
+            if (sd.dir[0] * sd.dir[0] + sd.dir[1] * sd.dir[1] + sd.dir[2] * sd.dir[2] < 1e-4f) { json::detail::Fmt(err, "\"spread\".\"rigs\".\"%s\" is a zero direction", d[r].key.c_str()); return false; }
+            for (size_t m = 0; m < sr.rigs.size(); ++m) if (sr.rigs[m].rig == sd.rig) { json::detail::Fmt(err, "\"spread\".\"rigs\" names \"%s\" twice", sd.rig.c_str()); return false; }
+            sr.rigs.push_back(sd);
+        }
+        if (sr.rigs.empty()) { err = "\"spread\".\"rigs\" is empty"; return false; }
+        sr.on = true;
+        if (it.rigMesh.empty() && it.use != USE_BONES) Msg(f.warnings, k, "\"spread\" turns a hand rig's grids: it needs \"rig_mesh\" or \"use\": \"bones\"");
+        return true;
+    }
+
+    // a {"<grid>": [x, y, z]} object of directions (as "spread"."rigs"); empty is allowed here
+    bool DirsBlock(int q, const char* where, std::vector<SpreadDir>& out, std::string& err)
+    {
+        if (d[q].type != json::T_OBJ) { json::detail::Fmt(err, "%s must be {\"<grid name>\": [x, y, z]}", where); return false; }
+        if (d[q].count > MAX_RIG_TUNING) { json::detail::Fmt(err, "%s has more than %d entries", where, (int)MAX_RIG_TUNING); return false; }
+        for (int r = d[q].first; r >= 0; r = d[r].next)
+        {
+            if (!d[r].key.empty() && d[r].key[0] == '_') continue;
+            if (d[r].key == "*" || !RigName(d[r].key)) { json::detail::Fmt(err, "%s: rig name \"%s\" must be 1..47 characters from A-Z a-z 0-9 _ -", where, d[r].key.c_str()); return false; }
+            if (d[r].type != json::T_ARR || d[r].count != 3) { json::detail::Fmt(err, "%s.\"%s\" must be [x, y, z]", where, d[r].key.c_str()); return false; }
+            SpreadDir sd; sd.rig = d[r].key;
+            int j = 0; for (int e = d[r].first; e >= 0; e = d[e].next, ++j) if (!Num(e, "flight direction", -1.0f, 1.0f, sd.dir[j], err)) return false;
+            if (sd.dir[0] * sd.dir[0] + sd.dir[1] * sd.dir[1] + sd.dir[2] * sd.dir[2] < 1e-4f) { json::detail::Fmt(err, "%s.\"%s\" is a zero direction", where, d[r].key.c_str()); return false; }
+            for (size_t m = 0; m < out.size(); ++m) if (out[m].rig == sd.rig) { json::detail::Fmt(err, "%s names \"%s\" twice", where, sd.rig.c_str()); return false; }
+            out.push_back(sd);
+        }
+        return true;
+    }
+    // "flight" (2026-11-29): like "spread", a bad block is a warning and is ignored; the item keeps its other keys
+    bool FlightBlock(int k, ItemRule& it, std::string& err)
+    {
+        if (d[k].type != json::T_OBJ) { err = "\"flight\" must be an object: {\"ease\", \"hover\": {...}, \"cruise\": {...}, \"dive\": {...}}"; return false; }
+        static const char* const fk[] = { "ease", "hover", "cruise", "dive", 0 };
+        Unknown(k, fk, "\"flight\"");
+        FlightRule& fr = it.flight; int q, p;
+        if ((q = d.Find(k, "ease")) >= 0 && !Num(q, "ease", 0.02f, 10.0f, fr.easeS, err)) return false;
+        if ((q = d.Find(k, "hover")) >= 0)
+        {
+            if (d[q].type != json::T_OBJ) { err = "\"flight\".\"hover\" must be an object: {\"flap_hz\", \"flap_deg\"}"; return false; }
+            static const char* const hk[] = { "flap_hz", "flap_deg", 0 }; Unknown(q, hk, "\"flight\".\"hover\"");
+            if ((p = d.Find(q, "flap_hz")) >= 0 && !Num(p, "flap_hz", 0.0f, 6.0f, fr.hoverHz, err)) return false;
+            if ((p = d.Find(q, "flap_deg")) >= 0 && !Num(p, "flap_deg", 0.0f, 45.0f, fr.hoverDeg, err)) return false;
+        }
+        if ((q = d.Find(k, "cruise")) >= 0)
+        {
+            if (d[q].type != json::T_OBJ) { err = "\"flight\".\"cruise\" must be an object: {\"rigs\", \"flap_hz\", \"flap_deg\", \"fade_from\", \"fade_to\"}"; return false; }
+            static const char* const ck[] = { "rigs", "flap_hz", "flap_deg", "fade_from", "fade_to", 0 }; Unknown(q, ck, "\"flight\".\"cruise\"");
+            if ((p = d.Find(q, "flap_hz")) >= 0 && !Num(p, "flap_hz", 0.0f, 6.0f, fr.cruiseHz, err)) return false;
+            if ((p = d.Find(q, "flap_deg")) >= 0 && !Num(p, "flap_deg", 0.0f, 45.0f, fr.cruiseDeg, err)) return false;
+            if ((p = d.Find(q, "fade_from")) >= 0 && !Num(p, "fade_from", 0.0f, 100.0f, fr.fadeFromMps, err)) return false;
+            if ((p = d.Find(q, "fade_to")) >= 0 && !Num(p, "fade_to", 0.0f, 100.0f, fr.fadeToMps, err)) return false;
+            if (fr.fadeToMps < fr.fadeFromMps + 0.1f) { Msg(f.warnings, q, "\"flight\".\"cruise\": fade_to %.1f must be above fade_from %.1f; fade_to set to fade_from + 5", fr.fadeToMps, fr.fadeFromMps); fr.fadeToMps = fr.fadeFromMps + 5.0f; }
+            if ((p = d.Find(q, "rigs")) >= 0 && !DirsBlock(p, "\"flight\".\"cruise\".\"rigs\"", fr.cruise, err)) return false;
+        }
+        if ((q = d.Find(k, "dive")) >= 0)
+        {
+            if (d[q].type != json::T_OBJ) { err = "\"flight\".\"dive\" must be an object: {\"rigs\"}"; return false; }
+            static const char* const dk[] = { "rigs", 0 }; Unknown(q, dk, "\"flight\".\"dive\"");
+            if ((p = d.Find(q, "rigs")) >= 0 && !DirsBlock(p, "\"flight\".\"dive\".\"rigs\"", fr.dive, err)) return false;
+        }
+        fr.on = true;
+        return true;
+    }
+
     bool Item(int obj, ItemRule& it, std::string& err)
     {
         if (d[obj].type != json::T_OBJ) { err = "each entry of \"items\" must be an object"; return false; }
         it.line = d[obj].line;
-        static const char* const known[] = { "mesh", "item", "rig_mesh", "use", "autocloth", "feel", "cloak", "rigs", "attach",
+        static const char* const known[] = { "mesh", "item", "rig_mesh", "use", "autocloth", "feel", "cloak", "pin", "wrap", "rigs", "attach", "chains", "spread", "flight",
                                              "preset", "stiffness", "looseness", "wind_drag", "max_swing", "gravity", "colliders", "layer", "pins", 0 };
         Unknown(obj, known, "an item");
         int k;
@@ -623,6 +772,35 @@ struct Ctx
             if (d[k].type != json::T_BOOL) { err = "\"cloak\" must be true or false"; return false; }
             it.cloak = d[k].b;
         }
+        if ((k = d.Find(obj, "chains")) >= 0)
+        {
+            if (d[k].type != json::T_ARR) { err = "\"chains\" must be an array of bone-name prefixes, e.g. [\"Sway_Tail\"]"; return false; }
+            if (d[k].count == 0) { err = "\"chains\" is empty (leave it out to let Meitou swing the body's chains)"; return false; }
+            if (d[k].count > MAX_CHAINS) { json::detail::Fmt(err, "\"chains\" has more than %d prefixes", (int)MAX_CHAINS); return false; }
+            for (int e = d[k].first; e >= 0; e = d[e].next)
+            {
+                std::string p; if (!Str(e, "chains", p, err)) return false;
+                if (p == "*" || !RigName(p)) { json::detail::Fmt(err, "chain prefix \"%s\" must be 1..%d characters from A-Z a-z 0-9 _ -", p.c_str(), (int)CHAIN_PREFIX_MAX); return false; }
+                p = Lower(p);
+                for (size_t j = 0; j < it.chains.size(); ++j) if (it.chains[j] == p) { json::detail::Fmt(err, "chain prefix \"%s\" is listed twice (case is ignored)", p.c_str()); return false; }
+                it.chains.push_back(p);
+            }
+            if (it.mesh.empty()) { err = "\"chains\" needs \"mesh\": the BODY mesh whose own chain bones LEAF drives"; return false; }
+        }
+        if ((k = d.Find(obj, "pin")) >= 0)
+        {
+            std::string pm; if (!Str(k, "pin", pm, err)) return false;
+            pm = Lower(pm);
+            static const char* const pins[] = { "auto", "top", "rigid", 0 };
+            bool ok = false; for (int j = 0; pins[j]; ++j) if (pm == pins[j]) ok = true;
+            if (!ok) Msg(f.warnings, k, "unknown pin \"%s\" (known: auto, top, rigid); ignored", pm.c_str());
+            else it.pin = pm;
+        }
+        if ((k = d.Find(obj, "wrap")) >= 0)
+        {
+            if (d[k].type != json::T_BOOL) { err = "\"wrap\" must be true or false"; return false; }
+            it.wrap = d[k].b;
+        }
         if (!Tune(obj, it.tuning, err)) return false;
         if ((k = d.Find(obj, "rigs")) >= 0)
         {
@@ -639,6 +817,17 @@ struct Ctx
                 if (!Tune(r, rt.t, err)) return false;
                 it.rigs.push_back(rt);
             }
+        }
+        if ((k = d.Find(obj, "spread")) >= 0)
+        {
+            std::string se;
+            if (!SpreadBlock(k, it, se)) { Msg(f.warnings, k, "%s; the spread is ignored (the item keeps its other keys)", se.c_str()); it.spread = SpreadRule(); }
+        }
+        if ((k = d.Find(obj, "flight")) >= 0)
+        {
+            std::string fe;
+            if (!FlightBlock(k, it, fe)) { Msg(f.warnings, k, "%s; the flight is ignored (the item keeps its other keys)", fe.c_str()); it.flight = FlightRule(); }
+            else if (!it.spread.on) { Msg(f.warnings, k, "\"flight\" moves the grids \"spread\" names; without a \"spread\" it is ignored"); it.flight = FlightRule(); }
         }
         if ((k = d.Find(obj, "attach")) >= 0)
         {
@@ -674,6 +863,8 @@ struct Ctx
                 it.attach.push_back(at);
             }
         }
+        if (!it.chains.empty() && (!it.rigMesh.empty() || !it.attach.empty() || it.use != USE_DEFAULT || it.autocloth == 2))
+        { err = "\"chains\" is about a body mesh's own bones: it does not go with \"rig_mesh\", \"attach\", \"use\" or \"autocloth\": \"force\""; return false; }
         if (it.use == USE_ATTACH && it.attach.empty()) { err = "\"use\": \"attach\" needs an \"attach\" list"; return false; }
         if (!it.rigMesh.empty() && it.use != USE_DEFAULT && it.use != USE_BONES) { err = "\"rig_mesh\" goes with \"use\": \"bones\" (or no \"use\"): the rig's Rig Convention bones are what LEAF simulates"; return false; }
         if (!it.rigMesh.empty() && it.mesh.empty()) { err = "\"rig_mesh\" needs \"mesh\": LEAF hides that worn mesh and draws the rig in its place"; return false; }

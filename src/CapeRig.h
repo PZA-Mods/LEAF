@@ -520,9 +520,153 @@ inline float YokeScale(float over, float strength)
 // true when every column of the grid rides the same body bone (the yoke inflate is only exact then)
 inline bool SingleAnchor(const Desc& d) { if (d.mode != MODE_BODY || d.cols < 1) return false; for (int c = 1; c < d.cols; ++c) if (d.anchor[c] != d.anchor[0]) return false; return d.anchor[0] >= 0; }
 
-inline void Targets(const Desc& d, const Xf* now, V3* out, const GearFit& gear = GearFit())
+// ---------------------------------------------------------------- spread (2026-11-28, PZA's Valkyrie Harness)
+// A grid turned about its pin line toward a target direction, blended in by an amount 0..1 (the host: the wearer's speed,
+// capestep::SpreadUpdate). User, after the first in-game try: "I thought when running they'd actually fan out like an angel but
+// they kinda just dangle". Every cell's TARGET (row 0 = the pins, the rest = the shape hold) is turned, so with a firm hold the
+// whole grid swings open like a rigid wing and the cloth still moves around it; nothing changes in the rig or the Rig Convention.
+// The turn: the grid's frame at bind (long axis = pin line centre -> bottom row centre, across = row 0 first -> last column, the
+// sheet's normal facing the wearer's back, -Z) onto the target frame (long axis = dir, the normal as close to -Z as dir allows).
+// Kept per column in that column's anchor bind frame, like Desc::offset, so it rides the anchor exactly as the offsets do.
+struct Spread
+{
+    bool on; float amount;                       // amount 0 = folded (bind), 1 = the full turn
+    Quat colRot[rig::MAX_COLS]; V3 colPivot[rig::MAX_COLS];
+    V3 colHinge[rig::MAX_COLS];                  // the pin line (unit) in the anchor's bind frame: a flight beat turns about it (2026-11-29)
+    float turnDeg;                               // the full turn's angle (logged)
+    Spread() : on(false), amount(0.0f), turnDeg(0.0f) {}
+};
+namespace detail
+{
+    inline V3 SpreadUnit(const V3& v, const V3& fb) { const float l = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); return (l > 1e-6f && Fin(v)) ? v * (1.0f / l) : fb; }
+}
+// q^t from the identity (the short way round), t clamped to 0..1
+inline Quat QPow01(const Quat& qIn, float t)
+{
+    Quat q = QNorm(qIn); if (q.w < 0.0f) q = Quat(-q.w, -q.x, -q.y, -q.z);
+    if (!(t > 0.0f)) return Quat(); if (t > 1.0f) t = 1.0f;
+    const float w = q.w > 1.0f ? 1.0f : q.w, half = acosf(w), sh = sinf(half);
+    if (!(sh > 1e-6f)) return Quat();
+    const float k = sinf(half * t) / sh;
+    return QNorm(Quat(cosf(half * t), q.x * k, q.y * k, q.z * k));
+}
+// The full turn for a BODY grid toward dir (model space, need not be unit). false (why set) for a LOCAL grid, a degenerate grid or
+// a dir that is not finite / zero; then the grid never spreads.
+inline bool MakeSpread(const Desc& d, const V3& dirIn, Spread& out, std::string& why)
+{
+    out = Spread();
+    if (!d.ok || d.mode != MODE_BODY || d.rows < 2 || d.cols < 1 || (int)d.rest.size() < d.n) { why = "spread: only a BODY grid of 2+ rows can spread"; return false; }
+    if (d.rows > rig::MAX_ROWS || d.cols > rig::MAX_COLS) { why = "spread: the grid is larger than the rig limit"; return false; }   // Gemini 2026-11-29
+    if (!Fin(dirIn) || !(Len(dirIn) > 1e-4f)) { why = "spread: the direction is zero or not finite"; return false; }
+    V3 piv(0, 0, 0), tip(0, 0, 0);
+    for (int c = 0; c < d.cols; ++c) { piv = piv + d.rest[d.Idx(0, c)]; tip = tip + d.rest[d.Idx(d.rows - 1, c)]; }
+    piv = piv * (1.0f / d.cols); tip = tip * (1.0f / d.cols);
+    // Gemini 2026-11-29: a collapsed or non-finite bind grid used to fall back to "down" and spread with a made-up turn
+    if (!Fin(piv) || !Fin(tip) || !(Len(tip - piv) > 1e-3f)) { why = "spread: the grid's pin row and bottom row are at the same place (or not finite)"; return false; }
+    const V3 a = detail::SpreadUnit(tip - piv, V3(0, -1, 0));
+    V3 across = d.cols > 1 ? d.rest[d.Idx(0, d.cols - 1)] - d.rest[d.Idx(0, 0)] : V3(1, 0, 0);
+    across = across - a * Dot(across, a);
+    if (!(Len(across) > 1e-5f)) { across = autorig::Cross(V3(0, 0, 1), a); if (!(Len(across) > 1e-5f)) across = V3(1, 0, 0); }
+    V3 n = detail::SpreadUnit(autorig::Cross(across, a), V3(0, 0, -1));
+    if (n.z > 0.0f) n = n * -1.0f;                               // the sheet's normal faces the wearer's back
+    const V3 c0 = autorig::Cross(n, a);                           // right-handed: a x c0 = n
+    const V3 t = detail::SpreadUnit(dirIn, a);
+    V3 tn = V3(0, 0, -1) - t * Dot(V3(0, 0, -1), t);
+    tn = detail::SpreadUnit(tn, autorig::Cross(t, V3(1, 0, 0)));
+    const V3 tc = autorig::Cross(tn, t);
+    const Quat from = QNorm(QFromAxes(a, c0, n)), to = QNorm(QFromAxes(t, tc, tn));
+    const Quat Rm = QNorm(QMul(to, QConj(from)));
+    if (!Fin(Rm)) { why = "spread: the turn is not finite"; return false; }
+    { const float w = fabsf(Rm.w) > 1.0f ? 1.0f : fabsf(Rm.w); out.turnDeg = 2.0f * acosf(w) * 57.29578f; }
+    // Gemini 2026-11-29: near 180 deg "the short way round" is a coin toss (a left and a right wing could open opposite ways,
+    // one through the wearer); refuse, the modder picks a direction less than 170 deg from the folded wing
+    if (out.turnDeg > 170.0f) { why = "spread: the turn is more than 170 degrees (the way round is not clear); choose a direction nearer the folded grid"; out.turnDeg = 0.0f; return false; }
+    for (int c = 0; c < d.cols; ++c)
+    {
+        const int an = d.anchor[c];
+        if (an < 0 || an >= (int)d.bind.size()) { why = "spread: a column without an anchor"; return false; }
+        const Xf& b = d.bind[an];
+        out.colRot[c] = QNorm(QMul(QMul(QConj(b.q), Rm), b.q));   // the model turn, seen in the anchor's bind frame
+        out.colPivot[c] = QRot(QConj(b.q), piv - b.p);            // as Desc::offset is built
+        out.colHinge[c] = QRot(QConj(b.q), c0);                   // c0 x a = -n: a positive turn about it moves the tip toward the front
+        if (!Fin(out.colRot[c]) || !Fin(out.colPivot[c])) { why = "spread: an anchor's bind pose is not finite"; return false; }
+    }
+    out.on = true;
+    return true;
+}
+
+// ---- Flight poses (2026-11-29, PZA's Valkyrie Harness + WASD and Controller Support's flight).
+// While the wearer flies, a spreading grid blends between four poses: the
+// ground pose (the speed spread, open^amount), hover (fully open), cruise and dive (their own directions, made like the spread);
+// on top, a beat about the grid's pin line (Spread::colHinge) of flapDeg x sin(phase). The result is handed to Targets as a spread
+// of amount 1, so the pins and the shape hold carry it exactly as they carry the speed spread. Not flying (ground weight 1, no
+// beat) the host passes the plain spread and nothing changes.
+struct FlightGrid
+{
+    bool on; Spread cruise, dive;                // a pose with .on false falls back: dive -> cruise -> hover (the open pose)
+    FlightGrid() : on(false) {}
+};
+inline bool MakeFlight(const Desc& d, const Spread& open, const V3* cruiseDir, const V3* diveDir, FlightGrid& out, std::string& why)
+{
+    out = FlightGrid();
+    if (!open.on) { why = "flight: the grid needs a spread direction first (\"spread\".\"rigs\")"; return false; }
+    if (cruiseDir && !MakeSpread(d, *cruiseDir, out.cruise, why)) { why = "flight cruise: " + why; out = FlightGrid(); return false; }
+    if (diveDir && !MakeSpread(d, *diveDir, out.dive, why)) { why = "flight dive: " + why; out = FlightGrid(); return false; }
+    out.on = true;
+    return true;
+}
+enum { FLY_GROUND = 0, FLY_HOVER = 1, FLY_CRUISE = 2, FLY_DIVE = 3, FLY_GLIDE = 4 };   // GLIDE (2026-11-29): the cruise pose, no beat
+struct FlightMix
+{
+    float w[4];                                  // ground, hover, cruise, dive (sum 1)
+    float flapDeg, phase;                        // the beat's size (degrees, each way) and phase (radians)
+    FlightMix() : flapDeg(0.0f), phase(0.0f) { w[0] = 1.0f; w[1] = w[2] = w[3] = 0.0f; }
+};
+inline bool FlightActive(const FlightMix& m) { return !(m.w[0] >= 1.0f - 1e-6f) || m.flapDeg > 1e-4f; }
+namespace detail
+{
+    inline Quat QAlign(const Quat& q, const Quat& ref) { return (q.w * ref.w + q.x * ref.x + q.y * ref.y + q.z * ref.z) < 0.0f ? Quat(-q.w, -q.x, -q.y, -q.z) : q; }
+    inline Quat QAxisDeg(const V3& axis, float deg)
+    {
+        const float l = Len(axis); if (!(l > 1e-6f) || !(deg == deg) || !Fin(axis)) return Quat();
+        const float h = 0.5f * deg * 0.017453293f, s = sinf(h) / l;
+        return Quat(cosf(h), axis.x * s, axis.y * s, axis.z * s);
+    }
+}
+// The flown spread for one grid: out.colRot = blend(ground, hover, cruise, dive) x beat, out.amount = 1. groundAmount = the speed
+// spread's amount (0..1). A grid without flight poses (fg.on false) still hovers and beats with its open pose.
+inline void FlightSpread(const Spread& open, const FlightGrid& fg, const FlightMix& m, float groundAmount, int cols, Spread& out)
+{
+    out = open; out.amount = 1.0f;
+    if (!open.on) { out.amount = 0.0f; return; }
+    float w[4], sum = 0.0f;
+    for (int i = 0; i < 4; ++i) { w[i] = (m.w[i] == m.w[i] && m.w[i] > 0.0f) ? (m.w[i] < 1.0f ? m.w[i] : 1.0f) : 0.0f; sum += w[i]; }
+    if (!(sum > 1e-6f)) { w[0] = 1.0f; sum = 1.0f; }
+    const float deg = (m.flapDeg == m.flapDeg && m.flapDeg > 0.0f) ? (m.flapDeg < 45.0f ? m.flapDeg : 45.0f) : 0.0f;
+    const float beat = (m.phase == m.phase && fabsf(m.phase) < 1e6f) ? deg * sinf(m.phase) : 0.0f;
+    const int nc = cols < rig::MAX_COLS ? cols : rig::MAX_COLS;
+    for (int c = 0; c < nc; ++c)
+    {
+        const Quat qh = QPow01(open.colRot[c], 1.0f);
+        const Quat qg = detail::QAlign(QPow01(open.colRot[c], groundAmount), qh);
+        const Quat qc = (fg.on && fg.cruise.on) ? detail::QAlign(QPow01(fg.cruise.colRot[c], 1.0f), qh) : qh;
+        const Quat qd = (fg.on && fg.dive.on) ? detail::QAlign(QPow01(fg.dive.colRot[c], 1.0f), qh) : qc;
+        const Quat* q[4] = { &qg, &qh, &qc, &qd };
+        Quat s(0.0f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 4; ++i) { const float k = w[i] / sum; s = Quat(s.w + q[i]->w * k, s.x + q[i]->x * k, s.y + q[i]->y * k, s.z + q[i]->z * k); }
+        const float sl = sqrtf(s.w * s.w + s.x * s.x + s.y * s.y + s.z * s.z);
+        s = (sl > 1e-6f && Fin(s)) ? QNorm(s) : qh;
+        const Quat r = QNorm(QMul(s, detail::QAxisDeg(open.colHinge[c], beat)));
+        out.colRot[c] = Fin(r) ? r : qh;
+    }
+}
+
+inline void Targets(const Desc& d, const Xf* now, V3* out, const GearFit& gear = GearFit(), const Spread* spread = 0)
 {
     const bool fit = GearFitOk(gear) && (gear.over > 0.0f || gear.pack > 0.0f);
+    const bool turn = spread && spread->on && spread->amount > 0.0f && d.mode == MODE_BODY && now;
+    Quat colQ[rig::MAX_COLS];
+    if (turn) for (int c = 0; c < d.cols && c < rig::MAX_COLS; ++c) colQ[c] = QPow01(spread->colRot[c], spread->amount);
     for (int r = 0; r < d.rows; ++r) for (int c = 0; c < d.cols; ++c)
     {
         const int i = d.Idx(r, c);
@@ -530,7 +674,9 @@ inline void Targets(const Desc& d, const Xf* now, V3* out, const GearFit& gear =
         const Xf& a = now[d.anchor[c]];
         float s = (a.sy > 1e-3f && a.sy < 1e3f) ? a.sy / (d.bind[d.anchor[c]].sy > 1e-3f ? d.bind[d.anchor[c]].sy : 1.0f) : 1.0f;
         if (fit && gear.inflate > 1.0f) s /= gear.inflate;   // the anchor copy carries the yoke inflate: not for the cells
-        out[i] = a.p + QRot(a.q, d.offset[i] * s);
+        V3 off = d.offset[i];
+        if (turn && c < rig::MAX_COLS) off = spread->colPivot[c] + QRot(colQ[c], off - spread->colPivot[c]);
+        out[i] = a.p + QRot(a.q, off * s);
         if (!fit) continue;
         float rx = out[i].x - a.p.x, rz = out[i].z - a.p.z;
         const float rl = sqrtf(rx * rx + rz * rz);

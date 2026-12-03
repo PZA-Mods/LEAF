@@ -626,7 +626,7 @@ private:
             V3 restP[GridCloth::MAX_N];
             for (size_t k = 0; k < gr.bone.size(); ++k) restP[k] = m_restS[gr.bone[k]];
             GridClothParams p; p.cols = gr.cols; p.rows = gr.rows; p.gravity = t.gravity * s; p.drag = t.drag; p.particleRadius = t.particleRadius * s;
-            p.maxStretch = t.maxStretch; p.iterations = 6; p.maxSubsteps = 16; p.resetDistance = t.resetDistance * s;
+            p.maxStretch = t.maxStretch; p.iterations = 6; p.maxSubsteps = 16; p.resetDistance = t.resetDistance * s; p.wrapCols = gr.wrap;
             m_grids[gi].Init(p, restP);
             m_gridOn[gi] = m_grids[gi].Count() == (int)gr.bone.size() ? 1 : 0;
             if (!m_gridOn[gi]) ++n.gridsRefused;

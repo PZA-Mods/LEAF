@@ -60,11 +60,12 @@ namespace leaf
                                  // drag need more to show (2026-11-15); 0..8, NaN = 1
         float airDrag;           // 0..1 per 1/60 s of WORLD velocity; 0 = off. Real air: the loft grows with speed
                                  // (tan(angle) ~ 60 x airDrag x speed / gravity)
+        bool  wrapCols;          // true = cylindrical wrap: column cols-1 links to column 0 (no unjoined seam on 360-deg skirts/ponchos)
         GridClothParams()
             : cols(6), rows(7), gravity(98.1f), drag(0.06f), stretchStiff(0.9f), bendStiff(0.25f), particleRadius(0.3f),
               maxStretch(1.08f), iterations(6), maxStep(1.0f / 120.0f), maxSubsteps(6), resetDistance(50.0f),
               inertia(0.0f), liftMargin(-1.0f), frontMargin(-1.0f), shearStiff(-1.0f), strainDamp(0.0f),
-              runUp(0.0f), flutter(0.0f), flutterHz(2.5f), hemLoose(0.0f), maxTwist(0.0f), pushSoak(0.0f), relDrag(0.0f), airDrag(0.0f), flutterGain(1.0f), windFacing(0.0f), maxLiftCos(0.0f) {}
+              runUp(0.0f), flutter(0.0f), flutterHz(2.5f), hemLoose(0.0f), maxTwist(0.0f), pushSoak(0.0f), relDrag(0.0f), airDrag(0.0f), flutterGain(1.0f), windFacing(0.0f), maxLiftCos(0.0f), wrapCols(false) {}
     };
 
     struct GridClothCounters
@@ -137,9 +138,12 @@ namespace leaf
                 {
                     const int i = Idx(r, c);
                     if (c + 1 < m_p.cols) AddLink(i, Idx(r, c + 1), 0);
+                    else if (m_p.wrapCols && m_p.cols >= 3) AddLink(i, Idx(r, 0), 0);
                     if (r + 1 < m_p.rows) AddLink(i, Idx(r + 1, c), 0);
                     if (c + 1 < m_p.cols && r + 1 < m_p.rows) { AddLink(i, Idx(r + 1, c + 1), 2); AddLink(Idx(r, c + 1), Idx(r + 1, c), 2); }
+                    else if (m_p.wrapCols && m_p.cols >= 3 && r + 1 < m_p.rows) { AddLink(i, Idx(r + 1, 0), 2); AddLink(Idx(r, 0), Idx(r + 1, c), 2); }
                     if (c + 2 < m_p.cols) AddLink(i, Idx(r, c + 2), 1);
+                    else if (m_p.wrapCols && m_p.cols >= 4) AddLink(i, Idx(r, (c + 2) % m_p.cols), 1);
                     if (r + 2 < m_p.rows) AddLink(i, Idx(r + 2, c), 1);
                 }
             for (int r = 0; r < m_p.rows; ++r)

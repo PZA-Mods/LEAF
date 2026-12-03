@@ -306,8 +306,10 @@ namespace leaf
         g_settings.beadAirDrag     = ReadFloat("BeadAirDrag", d.beadAirDrag, 0.0f, 3.0f);
         g_settings.stateRules      = ReadBool ("StateRules", d.stateRules);
         g_settings.lod             = ReadBool ("Lod", d.lod);
+        g_settings.lodUncap        = ReadBool ("LodUncap", d.lodUncap);
         {
-            int v = GetPrivateProfileIntA(SEC, "LodMaxChars", d.lodMaxChars, IniPath()); g_settings.lodMaxChars = v < 1 ? 1 : (v > 64 ? 64 : v);
+            int v = GetPrivateProfileIntA(SEC, "ClothMaxChars", d.clothMaxChars, IniPath()); g_settings.clothMaxChars = v < 1 ? 1 : (v > 64 ? 64 : v);
+            v = GetPrivateProfileIntA(SEC, "LodMaxChars", d.lodMaxChars, IniPath()); g_settings.lodMaxChars = v < 1 ? 1 : (v > 64 ? 64 : v);
         }
         g_settings.lodFullM        = ReadFloat("LodFullM", d.lodFullM, 1.0f, 2000.0f);
         g_settings.lod30M          = ReadFloat("Lod30M", d.lod30M, g_settings.lodFullM, 2000.0f);
