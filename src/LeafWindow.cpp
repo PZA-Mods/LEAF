@@ -134,6 +134,7 @@ namespace leaf
             { "Chest soft",   S_CHEST_SOFT,   S_TIP_CHEST_SOFT,   3.4f, 0.32f, 0.50f, 0.25f },
             { "Chest bouncy", S_CHEST_BOUNCY, S_TIP_CHEST_BOUNCY, 2.4f, 0.23f, 0.70f, 0.30f } };
         MyGUI::Button*   s_chest[3] = { 0 };
+        MyGUI::Button*   s_chestOff = NULL;      // "Chest: off" (PARA 2026-12-10: no way to turn it off in the window); lit while ChestSpring=0
         MyGUI::Button*   s_tabCoats = NULL;
         MyGUI::Button*   s_tabPacks = NULL;
         MyGUI::TextBox*  s_pgText[4] = { 0 };     // [2] Coats, [3] Packs
@@ -451,7 +452,7 @@ namespace leaf
             // tall enough for the preview AND the Cape page (feels, 8 sliders, weapons, the preset row) plus the title bar
             const int capeBottom = P(6) + th + gap + th + gap / 2 + 2 * (bh + gap) + 8 * (P(22) + gap) + 2 * (bh + gap);
             // the Coats page: state, On/Off/armour, feels, 6 sliders, swing row, "Moving now" (8 lines)
-            const int coatsBottom = P(6) + th + gap + th + gap / 2 + 2 * (bh + gap) + 6 * (P(22) + gap) + (bh + gap) + th + P(190);   // +40 (2026-11-15, user: "make the menu bigger": the Packs tab gained the chest row)
+            const int coatsBottom = P(6) + th + gap + th + gap / 2 + 2 * (bh + gap) + 6 * (P(22) + gap) + (bh + gap) + (bh + gap) + th + P(190);   // + one row (2026-12-10: Chest: off); +40 (2026-11-15, user: "make the menu bigger": the Packs tab gained the chest row)
             const int pagesBottom = coatsBottom > capeBottom ? coatsBottom : capeBottom;
             const int winW = x0 + inner + pad + P(16), winH = (s_fh + P(60) > pagesBottom + P(46)) ? s_fh + P(60) : pagesBottom + P(46);
             {   // remembered position (fractions of the screen), clamped on screen; default top-left as before
@@ -594,6 +595,7 @@ namespace leaf
                     if (p == 2) { s_swing = Btn(x0, cy, w2, bh, ""); cy += bh + gap; }
                     if (p == 2) { s_overPacks = Btn(x0, cy, w2, bh, T(S_OVER_PACKS)); s_overWeapons = Btn(x0 + w2 + gap, cy, w2, bh, T(S_OVER_WEAPONS)); cy += bh + gap; }
                     if (p == 3) { for (int k = 0; k < 3; ++k) s_chest[k] = Btn(x0 + k * (w3 + gap), cy, w3, bh, T(kChestFeels[k].name)); cy += bh + gap; }
+                    if (p == 3) { s_chestOff = Btn(x0, cy, w2, bh, T(S_CHEST_OFF)); cy += bh + gap; }
                     s_mvTitle[p] = Text(x0, cy, inner, th); SetCaption(s_mvTitle[p], T(S_MOVING)); cy += th;
                     const int mvH = winH - P(46) - cy;
                     s_mvText[p] = Text(x0, cy, inner, mvH > P(40) ? mvH : P(40));
@@ -663,6 +665,7 @@ namespace leaf
             if (w == s_overPacks) return T(S_TIP_OVER_PACKS);
             if (w == s_overWeapons) return T(S_TIP_OVER_WEAPONS);
             for (int k = 0; k < 3; ++k) { if (w == s_pgFeel[2][k]) return T(kCoatFeels[k].tip); if (w == s_pgFeel[3][k]) return T(kPackFeels[k].tip); if (w == s_chest[k]) return T(kChestFeels[k].tip); }
+            if (w == s_chestOff) return T(S_TIP_CHEST_OFF);
             for (int i = 0; i < 4; ++i) if (w == s_feel[i]) return T(kFeels[i].tip);
             for (int i = 0; i < NSL && i < NSLMAX; ++i)
             {
@@ -783,6 +786,7 @@ namespace leaf
                     s_chest[k]->MyGUI::Widget::setVisible(s_page == 3);
                     s_chest[k]->setStateSelected(m);
                 }
+            if (s_chestOff) { s_chestOff->MyGUI::Widget::setVisible(s_page == 3); s_chestOff->setStateSelected(!s.chestSpring); }
             s_mvNext = 0;   // the "Moving now" list refreshes at once
             if (s_capeText) s_capeText->MyGUI::Widget::setVisible(cape);
             for (int i = 0; i < 4; ++i) if (s_feel[i]) s_feel[i]->MyGUI::Widget::setVisible(cape);
@@ -897,6 +901,7 @@ namespace leaf
             if (w && w == s_swing) { SetIniInt("AutoRigHoldMode", g_settings.autoRigHoldMode == 1 ? 0 : 1); what = "auto-cloth swing (hold rule)"; }
             if (w && w == s_overPacks) { SetIniInt("ClothOverPacks", g_settings.clothOverPacks ? 0 : 1); what = "cloth over packs"; }
             if (w && w == s_overWeapons) { SetIniInt("ClothOverWeapons", g_settings.clothOverWeapons ? 0 : 1); what = "cloth over weapons"; }
+            if (w && w == s_chestOff) { SetIniInt("ChestSpring", 0); what = "chest spring off"; }
             for (int k = 0; k < 3; ++k)
                 if (w && w == s_chest[k])
                 {
@@ -1066,7 +1071,7 @@ namespace leaf
                 s_win = NULL; s_img = NULL; s_open = false; s_tip = NULL; s_tipText = NULL; s_hover = NULL; s_tipShown = false;
                 s_mini = NULL; s_minBtn = NULL; s_helpBtn = NULL; pzahelp::Forget(s_help); s_dragArmed = false; s_bubble = NULL; s_bubbleText = NULL; s_bubbleUntil = 0;
                 s_tabMain = s_tabCape = s_tabCoats = s_tabPacks = NULL; s_armour = NULL; s_swing = NULL;
-                for (int p = 0; p < 4; ++p) { s_pgText[p] = NULL; s_pgOn[p] = NULL; s_pgOff[p] = NULL; s_mvTitle[p] = NULL; s_mvText[p] = NULL; for (int k = 0; k < 3; ++k) s_pgFeel[p][k] = NULL; } for (int k = 0; k < 3; ++k) s_chest[k] = NULL; s_nMain = 0; s_capeText = NULL; s_weapons = NULL; s_pack = NULL; s_overPacks = NULL; s_overWeapons = NULL; s_drag = -1;
+                for (int p = 0; p < 4; ++p) { s_pgText[p] = NULL; s_pgOn[p] = NULL; s_pgOff[p] = NULL; s_mvTitle[p] = NULL; s_mvText[p] = NULL; for (int k = 0; k < 3; ++k) s_pgFeel[p][k] = NULL; } for (int k = 0; k < 3; ++k) s_chest[k] = NULL; s_chestOff = NULL; s_nMain = 0; s_capeText = NULL; s_weapons = NULL; s_pack = NULL; s_overPacks = NULL; s_overWeapons = NULL; s_drag = -1;
                 s_preSave = NULL; for (int k = 0; k < NPRE; ++k) s_pre[k] = NULL; s_preArmed = false;
                 for (int i = 0; i < NSLMAX; ++i) { s_slText[i] = NULL; s_slTrack[i] = NULL; s_slFill[i] = NULL; s_slReset[i] = NULL; s_slWheel[i] = 0; }
                 for (int i = 0; i < 4; ++i) s_feel[i] = NULL;

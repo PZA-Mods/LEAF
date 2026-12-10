@@ -2,7 +2,7 @@
 
 | Version | Game | Status |
 |---|---|---|
-| **1.0.0-beta** | Kenshi with **RE_Kenshi** 0.3.5+ | beta for testers |
+| **1.0.0-beta.4** | Kenshi with **RE_Kenshi** 0.3.5+ | beta for testers |
 
 **Players:** get it from the Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3846717847
 (one download for both games: this plugin for RE_Kenshi, and LEAF on Meitou for Meitou).

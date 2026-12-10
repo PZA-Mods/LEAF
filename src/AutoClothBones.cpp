@@ -63,14 +63,28 @@ namespace
         autorig::Result drive; autorig::Skeleton body;
         acb::Job* job;          // ST_WAITING: built, not started yet
         int copies; bool told;
-        Entry() : state(ST_WAITING), job(NULL), copies(0), told(false) {}
+        // PARA's report (2026-12-10, garments "not recognised ... does not reset itself"): a TRANSIENT refusal (a file not
+        // readable yet, the session's rig count, the runaway pause, no worker) used to be final for the session. Now it is
+        // tried again after 30 s, at most 3 times (retryAt 0 = a final answer: the rig job's own verdict, a skeleton mismatch).
+        unsigned long long retryAt; int tries;
+        Entry() : state(ST_WAITING), job(NULL), copies(0), told(false), retryAt(0), tries(0) {}
     };
     std::map<std::string, Entry*> s_entries;
     std::map<std::string, std::vector<unsigned char> > s_fileMemo;   // body skeletons / meshes (one per race), read once
     float s_dt = 0.0f;
     int s_started = 0, s_inFlight = 0, s_live = 0;
     bool s_halted = false, s_regOnce = false, s_groupInit = false;
+    unsigned long long s_pauseUntil = 0; int s_pauses = 0;   // runaway guard: a 60 s pause; the 3rd trip halts the session
     unsigned long long s_burstStart = 0; int s_burstCount = 0;
+    bool Halted()
+    {
+        if (s_halted) return true;
+        if (!s_pauseUntil) return false;
+        if (GetTickCount64() < s_pauseUntil) return true;
+        s_pauseUntil = 0;
+        return false;
+    }
+    void Transient(struct Entry& e, const char* why);
     std::string s_dir;
 
     // ---- the worker thread (one): jobs in, outcomes out
@@ -132,25 +146,33 @@ namespace
         return s_dir;
     }
 
+    void Transient(Entry& e, const char* why)
+    {   // a refusal that may pass later: try again in 30 s (3 tries)
+        e.state = ST_NONE; e.why = why;
+        e.retryAt = e.tries < 3 ? GetTickCount64() + 30000ULL : 0ULL;
+    }
     bool StartJob(Entry& e)
     {
         if (!e.job) { e.state = ST_NONE; e.why = "no job"; return false; }
         if (s_inFlight >= 2) return false;   // waits; Gate tries again next frame
         if (s_started >= g_settings.autoRigMaxRigs)
         {
-            e.state = ST_NONE; e.why = "AutoRigMaxRigs reached for this session";
-            Log("'%s': not rigged - %d rigs this session (AutoRigMaxRigs=%d)", e.garment.c_str(), s_started, g_settings.autoRigMaxRigs);
+            Transient(e, "AutoRigMaxRigs reached for this session");
+            Log("'%s': not rigged - %d rigs made this session (AutoRigMaxRigs=%d; rigs read from the cache don't count)%s", e.garment.c_str(), s_started, g_settings.autoRigMaxRigs, e.retryAt ? " - asks again in 30 s" : "");
             delete e.job; e.job = NULL; return false;
         }
         const unsigned long long now = GetTickCount64();
         if (now - s_burstStart > 10000) { s_burstStart = now; s_burstCount = 0; }
         if (++s_burstCount > 12)
         {
-            s_halted = true;
-            Err("RUNAWAY GUARD: more than 12 rig jobs in 10 s - the bone route is OFF for the rest of the session (garments keep plain copies)");
-            e.state = ST_NONE; e.why = "runaway guard"; delete e.job; e.job = NULL; return false;
+            // PARA 2026-12-10: a squad loading at once (cache reads included) tripped this and switched the route off for the whole
+            // session. Now: a 60 s pause (cache reads are refunded in Collect); only the 3rd trip halts the session.
+            ++s_pauses; s_burstCount = 0; s_burstStart = now;
+            if (s_pauses >= 3) { s_halted = true; Err("RUNAWAY GUARD: more than 12 new rigs in 10 s for the 3rd time - the bone route is OFF for the rest of the session (garments keep plain copies)"); }
+            else { s_pauseUntil = now + 60000ULL; Err("RUNAWAY GUARD: more than 12 new rigs in 10 s - the bone route pauses 60 s (trip %d of 3)", s_pauses); }
+            Transient(e, "runaway guard"); delete e.job; e.job = NULL; return false;
         }
-        if (!EnsureWorker()) { e.state = ST_NONE; e.why = "worker thread not started"; Err("worker thread could not be started - route off for '%s'", e.garment.c_str()); delete e.job; e.job = NULL; return false; }
+        if (!EnsureWorker()) { Transient(e, "worker thread not started"); Err("worker thread could not be started - route off for '%s'", e.garment.c_str()); delete e.job; e.job = NULL; return false; }
         ++s_started; ++s_inFlight;
         e.state = ST_RUNNING;
         EnterCriticalSection(&s_cs); s_todo.push_back(std::make_pair(&e, e.job)); LeaveCriticalSection(&s_cs);
@@ -190,6 +212,11 @@ namespace
         {
             Entry& e = *done[i].e; acb::Outcome& o = *done[i].o;
             --s_inFlight;
+            if (!done[i].code && o.fromCache)
+            {   // a rig read from the cache is cheap: it doesn't count toward AutoRigMaxRigs or the runaway guard (PARA 2026-12-10)
+                if (s_started > 0) --s_started;
+                if (s_burstCount > 0) --s_burstCount;
+            }
             for (size_t k = 0; k < o.log.size() && k < 60; ++k) Log("'%s': %s", e.garment.c_str(), o.log[k].c_str());
             if (done[i].code) { e.state = ST_NONE; e.why = "FAULT in the rig job"; Err("'%s': FAULT 0x%08lX in the rig job - plain copy", e.garment.c_str(), done[i].code); }
             else if (o.state != 1) { e.state = ST_NONE; e.why = o.why; Log("'%s': no rig (%s) - %s", e.garment.c_str(), o.why.c_str(), o.state == 0 ? "the garment keeps its own weights" : "plain copy"); }
@@ -237,7 +264,7 @@ namespace
         std::map<std::string, std::vector<unsigned char> >::iterator it = s_fileMemo.find(name);
         if (it != s_fileMemo.end()) { out = it->second; return !out.empty(); }
         std::vector<unsigned char> b;
-        if (s_read && s_fileMemo.size() < 16 && s_read(name, b) == 1) s_fileMemo[name] = b; else b.clear();
+        if (s_read && s_fileMemo.size() < 64 && s_read(name, b) == 1)   // 16 -> 64 (2026-12-10: one body skeleton + mesh per race; modded races ran past 16 and their garments were never rigged) s_fileMemo[name] = b; else b.clear();
         out = b;
         return !out.empty();
     }
@@ -450,17 +477,26 @@ void Frame(float dt)
 
 int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodySk, const char* who, int kind, bool forceSheet, int pinMode, bool wrap)
 {
-    if (!g_settings.autoClothRoute || g_settings.clothCopyMethod != 1 || s_halted) return 0;
+    if (!g_settings.autoClothRoute || g_settings.clothCopyMethod != 1 || Halted()) return 0;
     std::string mesh, skel;
     if (Names(src, NULL, bodySk, &mesh, NULL, &skel, NULL) != 1) return 0;
     const std::string id = mesh + "|" + skel;
     std::map<std::string, Entry*>::iterator it = s_entries.find(id);
     Entry* e = it == s_entries.end() ? NULL : it->second;
-    if (!e)
+    const bool retry = e && e->state == ST_NONE && e->retryAt && GetTickCount64() >= e->retryAt;
+    if (retry)
+    {   // a transient refusal 30 s ago (Transient): build the job again
+        ++e->tries; e->retryAt = 0;
+        Log("'%s' (%s): asking for a rig again (last time: %s; try %d of 3)", mesh.c_str(), who, e->why.c_str(), e->tries);
+    }
+    if (!e || retry)
     {
-        if (s_entries.size() >= 256) return 0;
-        e = new Entry(); e->id = id; e->garment = mesh;
-        s_entries[id] = e;
+        if (!e)
+        {
+            if (s_entries.size() >= 256) return 0;
+            e = new Entry(); e->id = id; e->garment = mesh;
+            s_entries[id] = e;
+        }
         std::string link, bodyMesh;
         Names(src, body, bodySk, NULL, &link, NULL, &bodyMesh);
         const double t0 = acb::NowMs();
@@ -478,8 +514,8 @@ int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodyS
         const double ms = acb::NowMs() - t0;
         if (rm != 1 || !rs)
         {
-            e->state = ST_NONE; e->why = rm != 1 ? "garment file not readable" : "body skeleton not readable";
-            Log("'%s' (%s): no rig - %s", mesh.c_str(), who, e->why.c_str());
+            Transient(*e, rm != 1 ? "garment file not readable" : "body skeleton not readable");
+            Log("'%s' (%s): no rig - %s%s", mesh.c_str(), who, e->why.c_str(), e->retryAt ? " (asks again in 30 s)" : "");
             delete j;
         }
         else
@@ -506,7 +542,7 @@ int Gate(Ogre::Entity* src, Ogre::Entity* body, Ogre::OldSkeletonInstance* bodyS
 
 std::string RigMesh(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk)
 {
-    if (!g_settings.autoClothRoute || g_settings.clothCopyMethod != 1 || s_halted || s_live >= g_settings.autoRigMaxCopies) return std::string();
+    if (!g_settings.autoClothRoute || g_settings.clothCopyMethod != 1 || Halted() || s_live >= g_settings.autoRigMaxCopies) return std::string();
     std::string mesh, skel;
     if (Names(src, NULL, bodySk, &mesh, NULL, &skel, NULL) != 1) return std::string();
     std::map<std::string, Entry*>::iterator it = s_entries.find(mesh + "|" + skel);
@@ -680,14 +716,23 @@ void Release(void* state, const char* who)
     delete s;
 }
 
+bool WillRetry(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk)
+{
+    std::string mesh, skel;
+    if (Names(src, NULL, bodySk, &mesh, NULL, &skel, NULL) != 1) return false;
+    std::map<std::string, Entry*>::iterator it = s_entries.find(mesh + "|" + skel);
+    return it != s_entries.end() && it->second->state == ST_NONE && it->second->retryAt != 0;
+}
+
 bool Current(bool rigged, const char* mesh, Ogre::OldSkeletonInstance* bodySk)
 {
-    const bool on = g_settings.autoClothRoute && g_settings.clothCopyMethod == 1 && !s_halted;
+    const bool on = g_settings.autoClothRoute && g_settings.clothCopyMethod == 1 && !Halted();
     if (rigged) return on;
     if (!on || !mesh || s_live >= g_settings.autoRigMaxCopies) return true;
     std::string skel;
     if (Names(NULL, NULL, bodySk, NULL, NULL, &skel, NULL) != 1) return true;
     std::map<std::string, Entry*>::iterator it = s_entries.find(std::string(mesh) + "|" + skel);
+    if (it != s_entries.end() && it->second->state == ST_NONE && it->second->retryAt && GetTickCount64() >= it->second->retryAt) return false;   // its rig is due to be asked again (PARA 2026-12-10)
     return !(it != s_entries.end() && it->second->state == ST_READY);   // a plain copy whose rig just became ready: rebuild once
 }
 
@@ -706,6 +751,7 @@ std::string Note(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk)
     if (!g_settings.autoClothRoute) return "AutoClothRoute off";
     if (g_settings.clothCopyMethod != 1) return "bone route needs ClothCopyMethod=1";
     if (s_halted) return "bone route halted by the runaway guard";
+    if (Halted()) return "bone route paused 60 s by the runaway guard";
     std::string mesh, skel;
     if (Names(src, NULL, bodySk, &mesh, NULL, &skel, NULL) != 1) return "names unreadable";
     std::map<std::string, Entry*>::iterator it = s_entries.find(mesh + "|" + skel);
@@ -760,6 +806,7 @@ int  Pose(void*, Ogre::Entity*, Ogre::Entity*, const float*, const float*, float
 void Release(void*, const char*) {}
 void SetExtra(void*, const float*, int, const float*, int) {}
 bool Current(bool, const char*, Ogre::OldSkeletonInstance*) { return true; }
+bool WillRetry(Ogre::Entity*, Ogre::OldSkeletonInstance*) { return false; }
 void Refuse(Ogre::Entity*, Ogre::OldSkeletonInstance*, const char*) {}
 std::string Note(Ogre::Entity*, Ogre::OldSkeletonInstance*) { return "bone route compiled out (not a v100 build)"; }
 std::string PackMesh(Ogre::Entity*, Ogre::OldSkeletonInstance*, const char*) { return std::string(); }

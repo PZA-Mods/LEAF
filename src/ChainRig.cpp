@@ -364,6 +364,8 @@ namespace
     unsigned int s_rigFaults = 0;
     GameWorld* s_world = NULL;     // set every frame before rig updates
     float s_clock = 0;             // simulated seconds, drives wind gusts
+    double s_clockD = 0;           // the same in double, for the pack spring's frame-to-frame differences (2026-12-10: a float clock
+                                   // past ~36 game hours no longer moves on a short frame at 1x, and the packs froze)
 
     // ------------------------------------------------------------ item check
     bool IsRadiant(Item* item)
@@ -1707,7 +1709,10 @@ namespace
             unsigned long long p = (unsigned long long)mo;
             h = (h ^ (unsigned int)(p ^ (p >> 32))) * 16777619u;
         }
-        return (h % 1000u) + 1u;
+        // the full hash (PARA 2026-12-10: "% 1000" left 1 outfit change in 1,000 unnoticed, so the outfit was not read again);
+        // never 0 (no node) or 0xFFFFFFFF ("read again")
+        if (h == 0u || h == 0xFFFFFFFFu) h = 1u;
+        return h;
     }
     unsigned int AttachedSig(AppearanceBase* ap)
     {
@@ -2374,7 +2379,7 @@ namespace
                 }
                 // HullFit / HullProbe / ShowHullPoints: fit radii from the worn armour 3 s after creation,
                 // on gear change (item weights + which meshes are attached), and when settings change
-                const float fitSig = sig + (float)AttachedSig(ap) * 7919.0f;
+                const float fitSig = sig + (float)(AttachedSig(ap) % 1000u + 1u) * 7919.0f;   // the bead rigs keep the old 1..1000 range (a float sum)
                 if (nowMs - r.createdAt >= 3000)
                 {   // outfit change -> AttachState reset (StateRules=1)
                     if (r.gearSigSet && fitSig != r.gearSig) r.outfitFlag = true;
@@ -3090,40 +3095,72 @@ namespace
         std::pair<int, bool> RigOpts(const Ogre::Entity* e) const { std::map<const Ogre::Entity*, std::pair<int, bool> >::const_iterator it = rigOpts.find(e); return it == rigOpts.end() ? std::make_pair(0, false) : it->second; }
         std::map<const Ogre::Entity*, std::pair<int, int> > armour;   // worn entity -> (armour class, material), -1 = unknown
         // chest spring (ChestJiggle.h, 2026-11-15): the body skeleton's L / R Boob bones, made manually controlled while it runs
+        int copyFaults;                          // garment-copy faults on this character (the outfit is re-read after the first 3)
         Ogre::OldSkeletonInstance* chestSk;      // the skeleton the bones below belong to (NULL = not set up)
         int chestState;                          // 0 not looked at, 1 running, -1 this skeleton has no chest bones
         Ogre::OldBone* chestBone[2]; Ogre::OldBone* chestSpine;
         Ogre::Vector3 chestInit[2];              // the bones' bind positions in Spine2's space
+        Ogre::Quaternion chestInitQ[2];          // ... bind orientations and scales: written back every frame (PARA 2026-12-10, see ChestFrame)
+        Ogre::Vector3 chestInitS[2];
         float chestUp[3], chestIn[3];            // Spine2-space axes: up the body / into the ribcage
         leaf::chest::Side chestSide[2];
         ClothScan() : ch(NULL), sig(0xFFFFFFFFu), skel(NULL), space(NULL), sm(NULL), seen(false), lastNear(0), nodeNoted(false), upSince(0),
-                      packCapsOf(NULL), chestSk(NULL), chestState(0), chestSpine(NULL) { for (int i = 0; i < 2; ++i) { wAe[i] = wEnt[i] = NULL; wBox[i] = false; wLogs[i] = 0; }  chestBone[0] = chestBone[1] = NULL; for (int i = 0; i < 3; ++i) chestUp[i] = chestIn[i] = 0.0f; }
+                      packCapsOf(NULL), copyFaults(0), chestSk(NULL), chestState(0), chestSpine(NULL) { for (int i = 0; i < 2; ++i) { wAe[i] = wEnt[i] = NULL; wBox[i] = false; wLogs[i] = 0; }  chestBone[0] = chestBone[1] = NULL; for (int i = 0; i < 2; ++i) { chestInit[i] = Ogre::Vector3::ZERO; chestInitQ[i] = Ogre::Quaternion::IDENTITY; chestInitS[i] = Ogre::Vector3::UNIT_SCALE; } for (int i = 0; i < 3; ++i) chestUp[i] = chestIn[i] = 0.0f; }
     };
     static std::vector<ClothScan*> s_cloth;
     static unsigned long long s_lastClothScan = 0;
     static unsigned long long s_meshCacheBytes = 0;   // memory held by the parsed meshes (MemLog)
-    static std::map<std::string, MeshFileData*> s_meshCache;   // parsed .mesh files, by name (never freed)
+    static std::map<std::string, MeshFileData*> s_meshCache;   // parsed .mesh files, by name (emptied when full: TrimMeshCache)
 
+    // PARA's report (2026-12-10: modded armour and backpacks "often" not picked up, and it never comes right): the cache took at
+    // most 400 meshes, then answered "unreadable" for every NEW mesh and kept that answer for the session; a read that failed once
+    // (e.g. while the game was still indexing a mod's folder) was never tried again. Now: a cap-full cache is emptied at the next
+    // scan tick (TrimMeshCache, when no caller holds a pointer), and a failed read is retried after 30 s, up to 3 times.
+    static std::map<std::string, std::pair<unsigned long long, int> > s_meshFail;   // name -> (when it failed, tries)
+    static const size_t MESH_CACHE_MAX = 400;
+    static const unsigned long long MESH_CACHE_MAX_BYTES = 160ULL * 1024ULL * 1024ULL;
+    static void FreeMeshCacheEntry(MeshFileData* m) { delete m; }
+    static void TrimMeshCache()
+    {   // only from the scan tick's start: every CachedMeshFile caller uses its pointer within one call, none keeps it
+        if (s_meshCache.size() < MESH_CACHE_MAX && s_meshCacheBytes < MESH_CACHE_MAX_BYTES) return;
+        const size_t n = s_meshCache.size(); const unsigned long long mb = s_meshCacheBytes / (1024ULL * 1024ULL);
+        for (std::map<std::string, MeshFileData*>::iterator it = s_meshCache.begin(); it != s_meshCache.end(); ++it) FreeMeshCacheEntry(it->second);
+        s_meshCache.clear(); s_meshCacheBytes = 0;
+        char b[200]; _snprintf_s(b, sizeof(b), _TRUNCATE, "mesh cache: full (%u meshes, %llu MB) - emptied; worn meshes are read again as needed", (unsigned)n, mb);
+        RLog(b);
+    }
     static const MeshFileData* CachedMeshFile(const std::string& name)
     {
         std::map<std::string, MeshFileData*>::iterator it = s_meshCache.find(name);
         if (it != s_meshCache.end()) return it->second;
+        const unsigned long long now = GetTickCount64();
+        std::map<std::string, std::pair<unsigned long long, int> >::iterator f = s_meshFail.find(name);
+        if (f != s_meshFail.end() && (f->second.second >= 3 || now - f->second.first < 30000)) return NULL;   // failed lately / 3 times
         MeshFileData* m = NULL;
         std::vector<unsigned char> bytes;
-        if (s_meshCache.size() < 400 && SafeReadResourceBytes(name, bytes) == 1)
+        const int rr = SafeReadResourceBytes(name, bytes);
+        if (rr == 1 && !bytes.empty())
         {
             m = new MeshFileData();
             if (!ParseMeshFile(&bytes[0], bytes.size(), *m)) { delete m; m = NULL; }
         }
-        s_meshCache[name] = m;   // NULL = unreadable (don't retry)
-        if (m)
-            for (size_t si = 0; si < m->subs.size(); ++si)
-            {
-                const MeshSubData& s = m->subs[si];
-                s_meshCacheBytes += s.positions.capacity() * sizeof(float) + s.normals.capacity() * sizeof(float)
-                                  + s.uvs.capacity() * sizeof(float) + s.indices.capacity() * sizeof(unsigned int)
-                                  + s.weights.capacity() * sizeof(MeshVertexBoneWeight);
-            }
+        if (!m)
+        {   // not cached: a later call may try again (30 s apart, 3 tries); the reason is logged once per try
+            std::pair<unsigned long long, int>& fr = s_meshFail[name]; fr.first = now; ++fr.second;
+            char b[400]; _snprintf_s(b, sizeof(b), _TRUNCATE, "mesh file '%s': %s (try %d of 3%s)", name.c_str(),
+                rr == 1 && !bytes.empty() ? "parse failed" : (rr < 0 ? "FAULT reading it" : "not found in the game's resources"), fr.second, fr.second < 3 ? ", again in 30 s" : ", given up for this session");
+            RLog(b);
+            return NULL;
+        }
+        s_meshFail.erase(name);
+        s_meshCache[name] = m;
+        for (size_t si = 0; si < m->subs.size(); ++si)
+        {
+            const MeshSubData& s = m->subs[si];
+            s_meshCacheBytes += s.positions.capacity() * sizeof(float) + s.normals.capacity() * sizeof(float)
+                              + s.uvs.capacity() * sizeof(float) + s.indices.capacity() * sizeof(unsigned int)
+                              + s.weights.capacity() * sizeof(MeshVertexBoneWeight);
+        }
         return m;
     }
 
@@ -3199,10 +3236,13 @@ namespace
         for (; slot[i] && i < 40; ++i) l[i] = (char)tolower((unsigned char)slot[i]);
         l[i] = 0;
         if (strstr(l, "backpack")) return true;
-        if (strcmp(slot, "?") != 0) return false;
+        // the name counts whatever the slot (PARA 2026-12-10, backpacks not picked up: the slot map can name a worn pack's slot
+        // wrongly, e.g. "shirt", when a mod's item record is laid out differently; F-note in the hull fit). Only RIGID items get
+        // here, so a coat or trousers with "bag" in the name never do. More pack words for modded packs.
         for (i = 0; mesh[i] && i < 159; ++i) l[i] = (char)tolower((unsigned char)mesh[i]);
         l[i] = 0;
-        return strstr(l, "backpack") || strstr(l, "_pack") || strstr(l, "bag");
+        return strstr(l, "backpack") || strstr(l, "_pack") || strstr(l, "pack_") || strstr(l, "bag") || strstr(l, "rucksack") || strstr(l, "satchel")
+            || strstr(l, "knapsack") || strstr(l, "haversack");
     }
 
     static void DestroyClothVisuals(ClothScan& c)
@@ -3641,9 +3681,11 @@ namespace
     // once a second: pick the player's characters nearest the camera, (re)analyse changed outfits
     static void CopyWatchdog();
     static int SafeChestRelease(ClothScan& c, const char* why);   // chest spring (defined with ChestFrame)
+    static void TrimMeshCache();
     static void ClothScanTick(GameWorld* world)
     {
         CopyWatchdog();
+        TrimMeshCache();
         typedef ogre_unordered_set<Character*>::type CharSet;
         const CharSet& chars = world->getCharacterUpdateList();
         const Ogre::Vector3 cam = world->getCameraPos();   // absolute world, like getPosition (F32)
@@ -6244,7 +6286,7 @@ namespace
         p.maxDeg = g_settings.packSwayMaxDeg; p.maxBob = g_settings.packSwayBob;
         {   // the pivot's world motion -> the spring: PackSway.h StepWorld, the same code the LEAF Sandbox's game mode runs
             const float n3[3] = { np.x, np.y, np.z }, q4[4] = { nq.w, nq.x, nq.y, nq.z };
-            leaf::pack::StepWorld(g.packS, g.packW, r, p, M, n3, q4, ns.y, s_clock);
+            leaf::pack::StepWorld(g.packS, g.packW, r, p, M, n3, q4, ns.y, s_clockD);
         }
         float S[12];
         leaf::pack::Matrix(g.packS, r, p, S);
@@ -6496,6 +6538,17 @@ namespace
     static int s_copyWindowCount = 0, s_copyHardCount = 0;
     static unsigned int s_copyWindowGen = 0;
     static bool s_copyHalted = false;
+    // PARA 2026-12-10 (backpacks "registered at first, then stopped being updated"; settings window open most of the session,
+    // pauses, camera focus, speed-ups): a trip of these guards used to switch EVERY copy off until Kenshi restarted. Now a trip
+    // pauses new copies for 60 s and logs it; only the 3rd trip in a session is final.
+    static unsigned long long s_copyPauseUntil = 0; static int s_copyTrips = 0;
+    static void TripCopyGuard(const char* why)
+    {
+        ++s_copyTrips;
+        if (s_copyTrips >= 3) s_copyHalted = true; else s_copyPauseUntil = GetTickCount64() + 60000ULL;
+        char b[360]; _snprintf_s(b, sizeof(b), _TRUNCATE, "%s - %s (trip %d of 3)", why, s_copyHalted ? "copies are OFF until Kenshi restarts" : "no new copies for 60 s", s_copyTrips);
+        RErr(b);
+    }
     static bool s_copyBurstReset = false;          // set by a save load / camera jump: the next copy starts a fresh window
     static const char* s_copyBurstWhy = "";
     struct WearerCount { char who[64]; int n; unsigned long long start; };
@@ -6506,6 +6559,12 @@ namespace
     {
         if (s_copyHalted) return false;
         const unsigned long long now = GetTickCount64();
+        if (s_copyPauseUntil)
+        {
+            if (now < s_copyPauseUntil) return false;
+            s_copyPauseUntil = 0; s_copyBurstReset = true; s_copyBurstWhy = "runaway pause over";
+            RLog("garment copy: runaway pause over - copies are made again");
+        }
         if (s_copyBurstReset)
         {
             if (s_copyWindowCount > 0)
@@ -6526,9 +6585,9 @@ namespace
             if (now - w->start > 10000) { w->start = now; w->n = 0; }
             if (++w->n > 8)
             {
-                s_copyHalted = true;
-                char b[220]; _snprintf_s(b, sizeof(b), _TRUNCATE, "garment copy: more than 8 copies for '%s' in 10 s - something keeps rebuilding them. Copies are OFF until Kenshi restarts (runaway guard, per wearer)", who);
-                RErr(b);
+                char b[220]; _snprintf_s(b, sizeof(b), _TRUNCATE, "garment copy: more than 8 copies for '%s' in 10 s - something keeps rebuilding them (runaway guard, per wearer)", who);
+                memset(s_wearers, 0, sizeof(s_wearers));
+                TripCopyGuard(b);
                 return false;
             }
         }
@@ -6548,10 +6607,10 @@ namespace
         ++s_copyHardCount;
         if (++s_copyWindowCount > 120 || s_copyHardCount > 300)
         {
-            s_copyHalted = true;
-            RErr(s_copyHardCount > 300
-                 ? "garment copy: more than 300 copies created in 10 s across setting changes. Copies are OFF until Kenshi restarts (runaway guard, backstop)"
-                 : "garment copy: more than 120 copies created in 10 s without a settings change or load - something keeps rebuilding them. Copies are OFF until Kenshi restarts (runaway guard)");
+            TripCopyGuard(s_copyHardCount > 300
+                 ? "garment copy: more than 300 copies created in 10 s across setting changes (runaway guard, backstop)"
+                 : "garment copy: more than 120 copies created in 10 s without a settings change or load - something keeps rebuilding them (runaway guard)");
+            s_copyHardCount = 0; s_copyWindowCount = 0;
             return false;
         }
         return true;
@@ -6706,6 +6765,7 @@ namespace
             const int gate = packRig ? 0 : acbp::Gate(src, ap->getBody(), LiveBodySkel(ap), who, headRig ? leaf::acb::KIND_HEAD : (stripsRig ? leaf::acb::KIND_STRIPS : leaf::acb::KIND_GARMENT), cloakRig,
                                                      rigOpt.first, rigOpt.second);
             if (!packRig && gate == 2) continue;   // its rig is being made: the original stays until then
+            if (stripsRig && gate == 0 && acbp::WillRetry(src, LiveBodySkel(ap))) continue;   // a transient refusal: asked again in 30 s, not failed for the session (PARA 2026-12-10)
             if (stripsRig && gate != 1)
             {   // no strip to swing (or no rig budget): the armour keeps Kenshi's own mesh, never a plain copy
                 c.copyFailed.push_back(src);
@@ -6805,7 +6865,7 @@ namespace
     {
         if (c.chestState == 1 && c.chestSk)
             for (int k = 0; k < 2; ++k)
-                if (c.chestBone[k]) { c.chestBone[k]->setPosition(c.chestInit[k]); c.chestBone[k]->setManuallyControlled(false); }
+                if (c.chestBone[k]) { c.chestBone[k]->setPosition(c.chestInit[k]); c.chestBone[k]->setOrientation(c.chestInitQ[k]); c.chestBone[k]->setScale(c.chestInitS[k]); c.chestBone[k]->setManuallyControlled(false); }
         if (c.chestState == 1 && c.chestSk) c.chestSk->_notifyManualBonesDirty();
         if (c.chestState == 1) { ++s_chestReleases; if (s_chestReleases <= 20) { char b[160]; _snprintf_s(b, sizeof(b), _TRUNCATE, "chest spring: released (%s)", why); RLog(b); } }
         c.chestState = 0; c.chestSk = NULL; c.chestBone[0] = c.chestBone[1] = NULL; c.chestSpine = NULL;
@@ -6844,6 +6904,8 @@ namespace
             if (!bl || !br || !sp || bl->getParent() != sp || br->getParent() != sp) { ++s_chestNone; return; }   // male, another race, or not under Spine2
             c.chestBone[0] = bl; c.chestBone[1] = br; c.chestSpine = sp;
             c.chestInit[0] = bl->getInitialPosition(); c.chestInit[1] = br->getInitialPosition();
+            c.chestInitQ[0] = bl->getInitialOrientation(); c.chestInitQ[1] = br->getInitialOrientation();
+            c.chestInitS[0] = bl->getInitialScale(); c.chestInitS[1] = br->getInitialScale();
             // axes in Spine2's space: world up at bind, and into the ribcage = minus the mean of the two bones' offsets, across up
             const Ogre::Vector3 up = ChestBindQ(sp).Inverse() * Ogre::Vector3::UNIT_Y;
             Ogre::Vector3 in = -(c.chestInit[0] + c.chestInit[1]) * 0.5f; in -= up * in.dotProduct(up);
@@ -6880,6 +6942,13 @@ namespace
             const float pw[3] = { w.x, w.y, w.z };
             float off[3];
             leaf::chest::Step(c.chestSide[k], s_chestN, P, pw, Rinv, c.chestUp, c.chestIn, s_chestDt, off);
+            // PARA's report (2026-12-10, "crazy rotating" chest, any setting): Ogre resets only bones that are NOT manually controlled
+            // before it applies the animations, but it still applies every animation track to a manual bone (rotate / scale on top of
+            // what is there). All 166 female animations carry tracks for these bones (F152): near-zero keys, no reset, so the bone's
+            // turn built up frame by frame. Writing the whole local transform every frame (bind orientation and scale + the offset)
+            // leaves at most one frame's key on it. The game's own breast sliders use separate bone-size fields (setBoneSize /
+            // setBonePositionalSize, RVA 0x52DC30), which this leaves alone.
+            c.chestBone[k]->setOrientation(c.chestInitQ[k]); c.chestBone[k]->setScale(c.chestInitS[k]);
             c.chestBone[k]->setPosition(c.chestInit[k] + Ogre::Vector3(off[0], off[1], off[2]));
         }
         c.chestSk->_notifyManualBonesDirty();
@@ -6909,7 +6978,7 @@ namespace
         GraveyardTick();
         if (!g_settings.clothScan && !g_settings.clothCopy)
         {
-            while (!s_cloth.empty()) RemoveCloth(s_cloth.size() - 1);
+            while (!s_cloth.empty()) { if (s_cloth.back()->chestState == 1) SafeChestRelease(*s_cloth.back(), "cloth scan and copies off"); RemoveCloth(s_cloth.size() - 1); }
             return;
         }
         const unsigned long long now = GetTickCount64();
@@ -6927,7 +6996,13 @@ namespace
             else if (!c.ents.empty()) SafeDestroyClothVisuals(c);
             if (g_settings.clothCopy)
             {
-                if (SafeCopyFrame(c, ap) < 0) { RErr("garment copy: fault (copies removed)"); DestroyAllCopies(c, true); c.copyWanted.clear(); }
+                if (SafeCopyFrame(c, ap) < 0)
+                {   // PARA 2026-12-10 ("does not reset itself"): the outfit used to stay unread until it changed; it is read again at the
+                    // next scan (at most 3 times per character, so a fault that repeats can't loop)
+                    DestroyAllCopies(c, true); c.copyWanted.clear();
+                    if (++c.copyFaults <= 3) { c.sig = 0xFFFFFFFFu; RErr("garment copy: fault (copies removed; the outfit is read again in a second)"); }
+                    else RErr("garment copy: fault (copies removed; 3 faults on this character - its outfit is read again only when it changes)");
+                }
             }
             else if (!c.copies.empty()) DestroyAllCopies(c, true);
             if (SafeChestFrame(c, ap) < 0)
@@ -8377,6 +8452,7 @@ void Rig_FrameUpdate(GameWorld* world, float realDt)
     s_clothScale = (g_settings.clothSpeedCap > 0.0f && speed > g_settings.clothSpeedCap) ? g_settings.clothSpeedCap / speed : 1.0f;
     if (s_clothScale < 1.0f) ++s_clothCappedFrames;
     s_clock += dt;
+    s_clockD += dt;
 
     ++s_lodFrame;
     static float s_lastLeafMs = 0.0f;

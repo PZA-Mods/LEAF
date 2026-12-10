@@ -162,7 +162,7 @@ inline void Matrix(State& s, const Rig& r, const Params& p, float S[12])
 // frames is a teleport / load / origin shift: the spring and the history reset (counted). dt <= 0 (paused): no step.
 struct WorldTrack
 {
-    float pw[3], vw[3], aw[3], clock; int have; long teleports;
+    float pw[3], vw[3], aw[3]; double clock; int have; long teleports;   // clock: double (2026-12-10, see StepWorld)
     WorldTrack() : clock(0.0f), have(0), teleports(0) { for (int i = 0; i < 3; ++i) pw[i] = vw[i] = aw[i] = 0.0f; }
 };
 namespace detail {
@@ -175,17 +175,20 @@ inline void QRot(const float q[4], const float v[3], float o[3])
     for (int i = 0; i < 3; ++i) o[i] = v[i] + 2.0f * (q[0] * uv[i] + uuv[i]);
 }
 }
-inline void StepWorld(State& s, WorldTrack& w, const Rig& r, const Params& p, const float* M, const float nodeP[3], const float nodeQ[4], float nodeScale, float clock)
+inline void StepWorld(State& s, WorldTrack& w, const Rig& r, const Params& p, const float* M, const float nodeP[3], const float nodeQ[4], float nodeScale, double clock)
 {
     using namespace detail;
     const float sc = nodeScale > 1e-4f ? nodeScale : 1.0f;
     const float pm[3] = { M[0] * r.P[0] + M[1] * r.P[1] + M[2] * r.P[2] + M[3], M[4] * r.P[0] + M[5] * r.P[1] + M[6] * r.P[2] + M[7], M[8] * r.P[0] + M[9] * r.P[1] + M[10] * r.P[2] + M[11] };
     float pr[3]; { const float ps[3] = { pm[0] * sc, pm[1] * sc, pm[2] * sc }; QRot(nodeQ, ps, pr); }
     const float pw[3] = { nodeP[0] + pr[0], nodeP[1] + pr[1], nodeP[2] + pr[2] };
-    const float dt = clock - w.clock;
+    const float dt = (float)(clock - w.clock);
     if (!(dt > 0.0f)) return;
     w.clock = clock;
-    { const float d[3] = { pw[0] - w.pw[0], pw[1] - w.pw[1], pw[2] - w.pw[2] }; if (w.have > 0 && Len(d) > 30.0f * sc) { ++w.teleports; w.have = 0; s.Reset(); } }
+    // a teleport = more than 30 units plus 25 m/s of game time between two frames (PARA 2026-12-10, packs "stopped being updated"
+    // with speed-ups: at 5x on a slow frame a running wearer moves 30+ units in ONE frame, every frame looked like a teleport, and the
+    // spring was reset before it could ever step)
+    { const float d[3] = { pw[0] - w.pw[0], pw[1] - w.pw[1], pw[2] - w.pw[2] }; if (w.have > 0 && Len(d) > (30.0f + 250.0f * (dt < 1.0f ? dt : 1.0f)) * sc) { ++w.teleports; w.have = 0; s.Reset(); } }
     float aw[3] = { 0, 0, 0 };
     if (w.have >= 1)
     {

@@ -375,7 +375,7 @@ namespace
         wchar_t* slash = wcsrchr(path, L'\\');
         if (!slash) { LogError("fault log: odd LEAF.dll path - off"); return; }
         lstrcpyW(slash + 1, L"LEAF-faults.log");
-        if (!leaf::FaultLog_Install(self, path, leaf::g_settings.faultLogMax, "LEAF v1.0.0-beta.2", leaf::g_settings.faultLogAbort))
+        if (!leaf::FaultLog_Install(self, path, leaf::g_settings.faultLogMax, "LEAF v1.0.0-beta.4", leaf::g_settings.faultLogAbort))
         { LogError("fault log: could not install the exception handler - off"); return; }
         char b[200];
         _snprintf_s(b, sizeof(b), _TRUNCATE, "fault log on: LEAF-faults.log next to LEAF.dll (max %d entries this session, abort() %s)",
@@ -452,7 +452,7 @@ __declspec(dllexport) void startPlugin()
         return;
     }
 
-    LogLine("v1.0.0-beta.2 - Loose Ends Attachment Framework loading");   // keep in step with LEAF_VER_STR in LEAF.rc
+    LogLine("v1.0.0-beta.4 - Loose Ends Attachment Framework loading");   // keep in step with LEAF_VER_STR in LEAF.rc
     leaf::LoadSettings();
     InstallFaultLog();                 // first, so everything after it is covered (F124)
     leaf::Strings_Init();              // the player's language (Kenshi's settings.cfg, LEAF.ini Language=) and lang\<code>.txt

@@ -39,6 +39,9 @@ void Release(void* state, const char* who);
 // slot, put on a body bone with that frame's own pose). Replaces the last set; 0 / NULL = none. At most 8 in all.
 void SetExtra(void* state, const float* bind, int nBind, const float* scene, int nScene);
 bool Current(bool rigged, const char* mesh, Ogre::OldSkeletonInstance* bodySk);
+// true while this garment's last refusal was a transient one that will be asked again (PARA 2026-12-10): the caller must not
+// mark it failed for the session
+bool WillRetry(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk);
 void Refuse(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk, const char* why);   // the rig can't be used (never retried this session)
 std::string Note(Ogre::Entity* src, Ogre::OldSkeletonInstance* bodySk);              // the route's state for this garment, for the log
 float LastSwing(void* state);   // the last 5 s's swing max of a rigged copy (model units), -1 before the first report
