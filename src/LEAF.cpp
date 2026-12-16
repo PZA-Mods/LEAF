@@ -262,7 +262,7 @@ namespace
     // only while Kenshi is the foreground window and no text box has the keyboard. Each one writes LEAF.ini (so the
     // file stays the one source of truth), reloads it (the same live path the MCM used) and logs.
     // Keys (letters with no Kenshi or Direct Control binding, checked 2026-10-31; changeable in LEAF.ini): HotkeyReload=O (the LEAF window),
-    // HotkeyCopyMethod=U, HotkeyClothCopy=N; 0 disables one.
+    // HotkeyClothCopy=N; 0 disables one. (HotkeyCopyMethod=U was removed 2026-12-10.)
     static void ShowMsgInner(GameWorld* world, const char* text)
     {
         const std::string s(text);
@@ -325,7 +325,7 @@ namespace
                 continue;
             }
             if (i == 0 && leaf::Window_Toggle()) continue;   // L opens/closes the LEAF window; falls back to a reload
-            if (i == 1) leaf::SetIniInt("ClothCopyMethod", leaf::g_settings.clothCopyMethod == 0 ? 1 : 0);
+            // i == 1: the copy-method hotkey is gone (2026-12-10, keyMethod = 0 never fires)
             if (i == 2) leaf::SetIniInt("ClothCopy", leaf::g_settings.clothCopy ? 0 : 1);
             leaf::LoadSettings();
             leaf::Window_Refresh();
@@ -375,7 +375,7 @@ namespace
         wchar_t* slash = wcsrchr(path, L'\\');
         if (!slash) { LogError("fault log: odd LEAF.dll path - off"); return; }
         lstrcpyW(slash + 1, L"LEAF-faults.log");
-        if (!leaf::FaultLog_Install(self, path, leaf::g_settings.faultLogMax, "LEAF v1.0.0-beta.4", leaf::g_settings.faultLogAbort))
+        if (!leaf::FaultLog_Install(self, path, leaf::g_settings.faultLogMax, "LEAF v1.0.0-beta.6", leaf::g_settings.faultLogAbort))
         { LogError("fault log: could not install the exception handler - off"); return; }
         char b[200];
         _snprintf_s(b, sizeof(b), _TRUNCATE, "fault log on: LEAF-faults.log next to LEAF.dll (max %d entries this session, abort() %s)",
@@ -452,7 +452,7 @@ __declspec(dllexport) void startPlugin()
         return;
     }
 
-    LogLine("v1.0.0-beta.4 - Loose Ends Attachment Framework loading");   // keep in step with LEAF_VER_STR in LEAF.rc
+    LogLine("v1.0.0-beta.6 - Loose Ends Attachment Framework loading");   // keep in step with LEAF_VER_STR in LEAF.rc
     leaf::LoadSettings();
     InstallFaultLog();                 // first, so everything after it is covered (F124)
     leaf::Strings_Init();              // the player's language (Kenshi's settings.cfg, LEAF.ini Language=) and lang\<code>.txt

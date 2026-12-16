@@ -287,6 +287,7 @@ namespace leaf
         g_settings.packSwayBob     = ReadFloat("PackSwayBob", d.packSwayBob, 0.0f, 1.0f);
         // chest spring (src/ChestJiggle.h): female L/R Boob bones bounce; nearest characters only
         g_settings.chestSpring     = ReadBool ("ChestSpring", d.chestSpring);
+        g_settings.chestByArmour   = ReadBool ("ChestByArmour", d.chestByArmour);
         g_settings.chestPct        = ReadFloat("ChestSpringPct", d.chestPct, 0.0f, 300.0f);
         g_settings.chestHz         = ReadFloat("ChestSpringHz", d.chestHz, 0.5f, 10.0f);
         g_settings.chestDamp       = ReadFloat("ChestSpringDamp", d.chestDamp, 0.02f, 2.0f);
@@ -343,7 +344,19 @@ namespace leaf
         g_settings.devFakeMismatch = ReadBool ("DevFakeBuildMismatch", d.devFakeMismatch);
         g_settings.clothCopyShare  = false;   // crashed (F44); the old key is ignored
         {
+            // method 1 (LEAF's own skeleton + skin match) for every player since 2026-12-10 (the user: settled long ago; pack sway and
+            // the cloth copies need it; method 0 was an experiment). Any other value is written back to 1, logged once per load.
+            // DevCopyMethod=0|2 (not in any shipped ini) is the developer's way to try another one.
             int m = GetPrivateProfileIntA(SEC, "ClothCopyMethod", d.clothCopyMethod, IniPath());
+            const int dev = GetPrivateProfileIntA(SEC, "DevCopyMethod", -1, IniPath());
+            if (dev >= 0 && dev <= 2) m = dev;
+            else if (m != 1)
+            {
+                char wb[200]; _snprintf_s(wb, sizeof(wb), _TRUNCATE, "[LEAF] settings: ClothCopyMethod=%d in LEAF.ini is not offered to players any more - set back to 1 (own skeleton; pack sway and cloth copies need it)", m);
+                DebugLog(wb);
+                WritePrivateProfileStringA(SEC, "ClothCopyMethod", "1", IniPath());
+                m = 1;
+            }
             g_settings.clothCopyMethod = m < 0 ? 0 : (m > 2 ? 2 : m);
         }
         g_settings.clothLoose      = ReadPercent("ClothLoosePct", "ClothLooseOld", d.clothLoose, 0.3f, 3.0f);
@@ -358,7 +371,7 @@ namespace leaf
         g_settings.hullPercentile  = ReadPercent("HullPercentile", "HullPercentileOld", d.hullPercentile, 0.5f, 0.9f);
         g_settings.showHullPoints  = ReadBool ("ShowHullPoints", d.showHullPoints);
         g_settings.keyReload       = ReadKey  ("HotkeyReload", d.keyReload);
-        g_settings.keyMethod       = ReadKey  ("HotkeyCopyMethod", d.keyMethod);
+        g_settings.keyMethod       = 0;   // the copy-method hotkey is gone (2026-12-10; HotkeyCopyMethod is ignored)
         g_settings.keyCopy         = ReadKey  ("HotkeyClothCopy", d.keyCopy);
         ReadModifier("HotkeyModifier", "Shift", g_settings.keyModCtrl, g_settings.keyModShift, g_settings.keyModAlt);
         g_settings.hotkeyMessages  = ReadBool ("HotkeyMessages", d.hotkeyMessages);

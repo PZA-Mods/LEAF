@@ -35,6 +35,7 @@
 #include <Windows.h>
 #include <ogre/OgreAxisAlignedBox.h>
 #include <ogre/OgreSubEntity.h>
+#include <ogre/OgreSubMesh.h>        // copy guard: the mesh's own material names (2026-12-11)
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -3028,6 +3029,7 @@ namespace
         Ogre::Entity* bodyEnt;             // and the body entity
         Ogre::SceneNode* host;             // the body's own node when attached like Kenshi's worn items (no own node)
         bool shown;                        // the copy is made visible only after its first pose
+        bool guardHidLogged, guardEmptyLogged; unsigned long long guardNext;   // copy guard (PARA 2026-12-11): logged once each; next check
         int checks;                        // pose checks logged so far
         int lastLocals;                    // posing method of the last check (-1 = none yet)
         unsigned long long nextCheck;      // GetTickCount64 of the next pose check
@@ -3058,7 +3060,7 @@ namespace
         bool isCloak;                               // leaf.json "cloak": true -> forceSheet whole-garment cloak + cape-level hem flutter
         leaf::pack::WorldTrack packW; unsigned long long packLogNext; long packFaults;   // packW: the pivot's world motion (PackSway.h StepWorld)
         float packLastTilt;                         // the last 5 s's largest tilt (degrees), for the window's "Moving now"
-        GarmentCopy() : acb(NULL), armCls(-1), armMat(-1), isPack(false), packWhy(false), isHead(false), isStrips(false), isCloak(false), packLogNext(0), packFaults(0), packLastTilt(0.0f), drawNext(0), drawFrames(0), drawRebuilt(0), drawMax(0.0f), drawSum(0.0f), drawBodyHash(0), drawBodyMoved(0), drawFollowed(0), drawBodyStill(0), wobbleFrames(0), gapMaskDone(false), gapWorstBone(-1), drawMaxBone(-1), gapBonesUsed(-1), gapWorstDist(0.0f), drawBoneMax(0.0f), matCopy(0), idleNext(0), idleMatHash(0), idleBoneHash(0), idleWorldHash(0), src(NULL), ent(NULL), node(NULL), sk(NULL), shared(false), bodySk(NULL), bodyEnt(NULL), host(NULL), shown(false), checks(0), lastLocals(-1), nextCheck(0) { who[0] = 0; mesh[0] = 0; bodyMesh[0] = 0; }
+        GarmentCopy() : acb(NULL), armCls(-1), armMat(-1), isPack(false), packWhy(false), isHead(false), isStrips(false), isCloak(false), packLogNext(0), packFaults(0), packLastTilt(0.0f), drawNext(0), drawFrames(0), drawRebuilt(0), drawMax(0.0f), drawSum(0.0f), drawBodyHash(0), drawBodyMoved(0), drawFollowed(0), drawBodyStill(0), wobbleFrames(0), gapMaskDone(false), gapWorstBone(-1), drawMaxBone(-1), gapBonesUsed(-1), gapWorstDist(0.0f), drawBoneMax(0.0f), matCopy(0), idleNext(0), idleMatHash(0), idleBoneHash(0), idleWorldHash(0), src(NULL), ent(NULL), node(NULL), sk(NULL), shared(false), bodySk(NULL), bodyEnt(NULL), host(NULL), shown(false), guardHidLogged(false), guardEmptyLogged(false), guardNext(0), checks(0), lastLocals(-1), nextCheck(0) { who[0] = 0; mesh[0] = 0; bodyMesh[0] = 0; }
         char bodyMesh[96];                 // the body's mesh name (vertex cloth: skeleton, colliders, body distance)
     };
 
@@ -3096,6 +3098,13 @@ namespace
         std::map<const Ogre::Entity*, std::pair<int, int> > armour;   // worn entity -> (armour class, material), -1 = unknown
         // chest spring (ChestJiggle.h, 2026-11-15): the body skeleton's L / R Boob bones, made manually controlled while it runs
         int copyFaults;                          // garment-copy faults on this character (the outfit is re-read after the first 3)
+        // worn items that get no moving copy, and why (the window's "Moving now" list; PARA 2026-12-10: armour "missing from the
+        // list"). reason: KEPT_* below. Pointers are only compared with copies' src, never read.
+        struct Kept { const Ogre::Entity* e; std::string mesh; int reason; bool pack; };
+        std::vector<Kept> kept;
+        void Keep(const Ogre::Entity* e, const std::string& mesh, int reason, bool pack) { Kept k; k.e = e; k.mesh = mesh; k.reason = reason; k.pack = pack; kept.push_back(k); }
+        int chestCls, chestMat;                  // the chest armour's class / material (body + shirt slots, the heavier), -1 = none
+        int chestPctLogged;                      // the chest spring's armour share last logged (-1 = never)
         Ogre::OldSkeletonInstance* chestSk;      // the skeleton the bones below belong to (NULL = not set up)
         int chestState;                          // 0 not looked at, 1 running, -1 this skeleton has no chest bones
         Ogre::OldBone* chestBone[2]; Ogre::OldBone* chestSpine;
@@ -3105,9 +3114,25 @@ namespace
         float chestUp[3], chestIn[3];            // Spine2-space axes: up the body / into the ribcage
         leaf::chest::Side chestSide[2];
         ClothScan() : ch(NULL), sig(0xFFFFFFFFu), skel(NULL), space(NULL), sm(NULL), seen(false), lastNear(0), nodeNoted(false), upSince(0),
-                      packCapsOf(NULL), copyFaults(0), chestSk(NULL), chestState(0), chestSpine(NULL) { for (int i = 0; i < 2; ++i) { wAe[i] = wEnt[i] = NULL; wBox[i] = false; wLogs[i] = 0; }  chestBone[0] = chestBone[1] = NULL; for (int i = 0; i < 2; ++i) { chestInit[i] = Ogre::Vector3::ZERO; chestInitQ[i] = Ogre::Quaternion::IDENTITY; chestInitS[i] = Ogre::Vector3::UNIT_SCALE; } for (int i = 0; i < 3; ++i) chestUp[i] = chestIn[i] = 0.0f; }
+                      packCapsOf(NULL), copyFaults(0), chestCls(-1), chestMat(-1), chestPctLogged(-1), chestSk(NULL), chestState(0), chestSpine(NULL) { for (int i = 0; i < 2; ++i) { wAe[i] = wEnt[i] = NULL; wBox[i] = false; wLogs[i] = 0; }  chestBone[0] = chestBone[1] = NULL; for (int i = 0; i < 2; ++i) { chestInit[i] = Ogre::Vector3::ZERO; chestInitQ[i] = Ogre::Quaternion::IDENTITY; chestInitS[i] = Ogre::Vector3::UNIT_SCALE; } for (int i = 0; i < 3; ++i) chestUp[i] = chestIn[i] = 0.0f; }
     };
     static std::vector<ClothScan*> s_cloth;
+    // copy guard (PARA 2026-12-11, packs gone on Copy method 1 next to Hide your helmet / AttachmentOptimization): a copy takes the
+    // worn item's material and visibility flags when it is made; another plugin that hid or swapped the item at that moment would
+    // leave an invisible copy (the original hidden by LEAF). Counted for the 5 s line in CopyGuardLog.
+    static long s_guardFlagsFixed = 0, s_guardMatDiff = 0, s_guardHidden = 0, s_guardEmpty = 0; static unsigned long long s_guardLogAt = 0;
+    static std::set<std::string> s_guardMatLogged;   // one material line per worn mesh per session
+    static void CopyGuardLog()
+    {
+        const unsigned long long now = GetTickCount64();
+        if (now - s_guardLogAt < 5000) return;
+        s_guardLogAt = now;
+        if (!s_guardFlagsFixed && !s_guardMatDiff && !s_guardHidden && !s_guardEmpty) return;
+        char b[300]; _snprintf_s(b, sizeof(b), _TRUNCATE, "copy guard (5 s): visibility flags fixed %ld, materials not the mesh's own %ld, copies found hidden by someone else %ld, copies drawing nothing %ld",
+                                 s_guardFlagsFixed, s_guardMatDiff, s_guardHidden, s_guardEmpty);
+        RLog(b);
+        s_guardFlagsFixed = s_guardMatDiff = s_guardHidden = s_guardEmpty = 0;
+    }
     static unsigned long long s_lastClothScan = 0;
     static unsigned long long s_meshCacheBytes = 0;   // memory held by the parsed meshes (MemLog)
     static std::map<std::string, MeshFileData*> s_meshCache;   // parsed .mesh files, by name (emptied when full: TrimMeshCache)
@@ -3229,6 +3254,7 @@ namespace
         __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
     }
 
+    enum { KEPT_RIGID = 1, KEPT_TIGHT, KEPT_JSON, KEPT_UNREAD, KEPT_MEDIUM, KEPT_HEAVY, KEPT_PLATE, KEPT_RULED };
     // PackSway: a rigid accessory worn in the backpack slot, or a slotless one named like a pack or bag
     static bool IsPackItem(const char* slot, const char* mesh)
     {
@@ -3379,6 +3405,15 @@ namespace
         c.dots.clear();
         c.copyWanted.clear();
         c.copyFailed.clear();
+        c.kept.clear();
+        {   // the chest spring's armour (ChestByArmour, PARA 2026-12-10: "samurai armor chestplates ... move like rubber"): the heavier
+            // of the body and shirt slots, read whenever the outfit changes
+            int bc = -1, bm = -1, sc = -1, sm2 = -1; float kg = 0.0f;
+            const int rb = SafeReadArmourClass(c.ch, ATTACH_BODY, bc, bm, kg), rs = SafeReadArmourClass(c.ch, ATTACH_SHIRT, sc, sm2, kg);
+            if (rb != 1) { bc = -1; bm = -1; } if (rs != 1) { sc = -1; sm2 = -1; }
+            const int rankB = bm == 3 ? 4 : bc, rankS = sm2 == 3 ? 4 : sc;
+            if (rankB >= rankS) { c.chestCls = bc; c.chestMat = bm; } else { c.chestCls = sc; c.chestMat = sm2; }
+        }
         c.packs.clear();
         c.heads.clear();
         c.strips.clear();
@@ -3442,7 +3477,7 @@ namespace
             if (!m)
             {
                 _snprintf_s(b, sizeof(b), _TRUNCATE, "cloth scan '%s': %s (%s) - mesh file unreadable", name, meshName.c_str(), slot);
-                RLog(b); continue;
+                RLog(b); c.Keep(worn[w], meshName, KEPT_UNREAD, false); continue;
             }
             // leaf.json's auto-cloth word for this mesh (2026-11-21, the whitelist): "none" / opt-out / another source = LEAF leaves it
             // alone; "force" = past the armour-class rule and the 10% looseness gate. LEAF's own list ranks below every mod's.
@@ -3451,7 +3486,7 @@ namespace
             if (acRule == leaf::data::AC_RULE_OFF)
             {
                 _snprintf_s(b, sizeof(b), _TRUNCATE, "cloth scan '%s': %s (slot %s) - leaf.json (%s) switches auto-cloth off for it", name, meshName.c_str(), slot, acFrom);
-                RLog(b); continue;
+                RLog(b); c.Keep(worn[w], meshName, KEPT_JSON, IsPackItem(slot, meshName.c_str())); continue;
             }
             if (acRule == leaf::data::AC_RULE_FORCE && meshesLogged < 12)
             {
@@ -3500,6 +3535,7 @@ namespace
                                     pw.rig.P[0], pw.rig.P[1], pw.rig.P[2], pw.rig.C[0], pw.rig.C[1], pw.rig.C[2], pw.rig.out[0], pw.rig.out[2]);
                         RLog(b);
                     }
+                    c.Keep(worn[w], meshName, KEPT_RIGID, IsPackItem(slot, meshName.c_str()));
                     continue;
                 }
             }
@@ -3529,6 +3565,7 @@ namespace
                 {
                     if (g_settings.autoClothRoute && g_settings.clothCopy && g_settings.clothCopyMethod == 1 && !HasLeafRigRule(meshName.c_str()))
                     { c.strips.push_back(worn[w]); c.copyWanted.push_back(worn[w]); }
+                    c.Keep(worn[w], meshName, cls >= 3 ? KEPT_HEAVY : (mat == 3 ? KEPT_PLATE : KEPT_MEDIUM), false);   // listed only while no strip copy moves
                     continue;
                 }
             }
@@ -3588,6 +3625,7 @@ namespace
             if (ruled && meshesLogged < 12) { char rb[220]; _snprintf_s(rb, sizeof(rb), _TRUNCATE, "garment copy: '%s' has a leaf.json rig_mesh - no copy, no auto-rig (its cloth rig is drawn instead)", worn[w]->getMesh()->getName().c_str()); RLog(rb); }
             const bool gateOk = total && nLoose * 100u >= CLOTH_COPY_MIN_PCT * total;
             if (!ruled && total && (gateOk || acRule == leaf::data::AC_RULE_FORCE)) c.copyWanted.push_back(worn[w]);
+            else c.Keep(worn[w], meshName, ruled ? KEPT_RULED : KEPT_TIGHT, false);
             if (!ruled && total && !gateOk && acRule == leaf::data::AC_RULE_FORCE && meshesLogged < 12)
             { char fb[300]; _snprintf_s(fb, sizeof(fb), _TRUNCATE, "cloth scan '%s': %s under the %u%% looseness gate, copied anyway (leaf.json force)", name, meshName.c_str(), CLOTH_COPY_MIN_PCT); RLog(fb); }
             if (meshesLogged++ < 12)
@@ -4598,7 +4636,37 @@ namespace
         const size_t nSub = g.ent->getNumSubEntities(), nSrcSub = src->getNumSubEntities();
         for (size_t i = 0; i < nSub && i < nSrcSub; ++i)
             g.ent->getSubEntity(i)->setMaterialName(src->getSubEntity(i)->getMaterialName());
-        g.ent->setVisibilityFlags(src->getVisibilityFlags());
+        {   // copy guard: a material that is not the mesh's own is logged, never replaced (Kenshi gives dyed items their own clones)
+            const Ogre::MeshPtr& sm = src->getMesh();
+            for (size_t i = 0; i < nSrcSub && i < (size_t)sm->getNumSubMeshes(); ++i)
+            {
+                const std::string& cur = src->getSubEntity(i)->getMaterialName();
+                const std::string& own = sm->getSubMesh((unsigned short)i)->getMaterialName();
+                if (cur == own) continue;
+                ++s_guardMatDiff;
+                if (s_guardMatLogged.size() < 64 && s_guardMatLogged.insert(meshName).second)
+                {
+                    _snprintf_s(b, sizeof(b), _TRUNCATE, "copy guard '%s': %s sub %u wears material '%s', the mesh's own is '%s' (a dyed item, or another plugin swapped it; the copy keeps what the item wears)",
+                                who, meshName.c_str(), (unsigned)i, cur.c_str(), own.c_str());
+                    RLog(b);
+                }
+                break;
+            }
+        }
+        {   // copy guard: worn items carry visibility bit 4 (attachments research 2026-11-03); flags of 0 or without it (another plugin
+            // hid the item that way) would make the copy invisible for good: take the body's flags + the worn-item bit instead
+            unsigned int vf = src->getVisibilityFlags();
+            if (vf == 0 || !(vf & 4u))
+            {
+                const Ogre::Entity* be = ap->getBody();
+                const unsigned int nf = (be ? be->getVisibilityFlags() : 0u) | 4u;
+                ++s_guardFlagsFixed;
+                _snprintf_s(b, sizeof(b), _TRUNCATE, "copy guard '%s': %s had visibility flags 0x%X (no worn-item bit 4) - the copy uses 0x%X", who, meshName.c_str(), vf, nf);
+                RLog(b);
+                vf = nf;
+            }
+            g.ent->setVisibilityFlags(vf);
+        }
         g.ent->setRenderQueueGroup(src->getRenderQueueGroup());
         g.ent->setCastShadows(true);
         s_setVisible(g.ent, false);   // shown after its first pose, so it never draws a frame in the bind pose
@@ -6492,7 +6560,24 @@ namespace
             InvalidateParentXform(g.ent);                     // force the GPU (world) matrices to refresh even when standing still
             g.ent->_updateAnimation();
         }
-        if (!g.shown) { s_setVisible(g.ent, true); g.shown = true; }
+        if (!g.shown) { s_setVisible(g.ent, true); g.shown = true; g.guardNext = GetTickCount64() + 2000; }
+        else if (GetTickCount64() >= g.guardNext)
+        {   // copy guard, every 5 s per copy: hidden by someone else (logged, not re-shown: a player's own hide in another mod stays),
+            // or drawing nothing (no visibility flags, or no sub-entity with a real material)
+            g.guardNext = GetTickCount64() + 5000;
+            if (!s_getVisible(g.ent))
+            {
+                ++s_guardHidden;
+                if (!g.guardHidLogged) { g.guardHidLogged = true; char gb[260]; _snprintf_s(gb, sizeof(gb), _TRUNCATE, "copy guard '%s': copy of %s was hidden by someone else (LEAF hides only the original)", who, g.mesh); RLog(gb); }
+            }
+            bool anySub = false; const unsigned int ns = g.ent->getNumSubEntities();
+            for (unsigned int i = 0; i < ns && !anySub; ++i) { const std::string& mn = g.ent->getSubEntity(i)->getMaterialName(); if (!mn.empty() && mn != "BaseWhite") anySub = true; }
+            if (g.ent->getVisibilityFlags() == 0 || !anySub)
+            {
+                ++s_guardEmpty;
+                if (!g.guardEmptyLogged) { g.guardEmptyLogged = true; char gb[260]; _snprintf_s(gb, sizeof(gb), _TRUNCATE, "copy guard '%s': copy of %s draws nothing (visibility flags 0x%X, %u sub-entities, none with a real material: %s)", who, g.mesh, g.ent->getVisibilityFlags(), ns, anySub ? "no" : "yes"); RLog(gb); }
+            }
+        }
         const bool hideOriginal = !g_settings.clothCopyBeside;
         if (s_getVisible(g.src) == hideOriginal) s_setVisible(g.src, !hideOriginal);
         const unsigned long long now = GetTickCount64();
@@ -6927,6 +7012,19 @@ namespace
         leaf::chest::Params P;
         P.hz = g_settings.chestHz; P.damp = g_settings.chestDamp; P.gain = g_settings.chestPct / 100.0f;
         P.maxUp = g_settings.chestMaxUp; P.maxSide = g_settings.chestMaxSide; P.maxIn = g_settings.chestMaxIn;
+        {   // ChestByArmour=1 (PARA 2026-12-10: "does not really make sense for samurai armor chestplates to suddenly move like rubber"):
+            // the chest armour's class scales the spring: cloth / light / none full, medium half, heavy or metal plate still
+            const int pct = !g_settings.chestByArmour ? 100 : (c.chestCls >= 3 || c.chestMat == 3) ? 0 : (c.chestCls == 2 ? 50 : 100);
+            if (pct != c.chestPctLogged)
+            {
+                c.chestPctLogged = pct;
+                char who[128]; if (!ReadKenshiStringMember(c.ch, OFF_RootObjectBase_displayName, who, sizeof(who))) strcpy_s(who, "?");
+                char b[260]; _snprintf_s(b, sizeof(b), _TRUNCATE, "chest spring '%s': chest armour class %d, material %d -> %d%% (ChestByArmour=%d)", who, c.chestCls, c.chestMat, pct, g_settings.chestByArmour ? 1 : 0);
+                RLog(b);
+            }
+            const float f = pct / 100.0f;
+            P.gain *= f; P.maxUp *= f; P.maxSide *= f; P.maxIn *= f;
+        }
         // Spine2 in SCENE space (the body node's derived transform): small, precise numbers near the camera. Absolute world
         // positions are coarse floats far from the map origin (centimetre steps = fake bounce). A floating-origin shift or a
         // teleport is one huge acceleration, which the spring refuses with a counted reset (|a| > 1e5).
@@ -7012,6 +7110,7 @@ namespace
             }
         }
         ChestLog();
+        CopyGuardLog();
     }
 
     static void ClothOnLoading()
@@ -7430,10 +7529,11 @@ static void MvEsc(const char* s, char* o, int n)
 static int MovingNowImpl(int kind, char* out, int n)
 {
     std::string all; int lines = 0;
-    for (size_t i = 0; i < s_cloth.size() && lines < 8; ++i)
+    const int maxLines = 14;   // was 8 (PARA 2026-12-10): with a squad, later characters' items never made the list
+    for (size_t i = 0; i < s_cloth.size() && lines < maxLines; ++i)
     {
         const ClothScan& c = *s_cloth[i];
-        for (size_t k = 0; k < c.copies.size() && lines < 8; ++k)
+        for (size_t k = 0; k < c.copies.size() && lines < maxLines; ++k)
         {
             const GarmentCopy& g = c.copies[k];
             if ((kind == 1) != g.isPack) continue;
@@ -7459,6 +7559,32 @@ static int MovingNowImpl(int kind, char* out, int n)
                 all += "#9A8F82"; all += line;
             }
             all += "\n"; ++lines;
+        }
+    }
+    // then every worn item that gets no moving copy, with the reason (grey). PARA 2026-12-10: medium / heavy armour, rigid pieces and
+    // tight garments never showed, so armour looked "missing from the list".
+    for (size_t i = 0; i < s_cloth.size() && lines < maxLines; ++i)
+    {
+        const ClothScan& c = *s_cloth[i];
+        char who[96]; who[0] = 0; bool haveWho = false;
+        for (size_t k = 0; k < c.kept.size() && lines < maxLines; ++k)
+        {
+            const ClothScan::Kept& kp = c.kept[k];
+            if ((kind == 1) != kp.pack) continue;
+            bool moving = false;
+            for (size_t q = 0; q < c.copies.size(); ++q) if (c.copies[q].src == kp.e) { moving = true; break; }
+            if (moving) continue;
+            if (!haveWho)
+            {
+                char nm[128]; if (!ReadKenshiStringMember(c.ch, OFF_RootObjectBase_displayName, nm, sizeof(nm))) strcpy_s(nm, "?");
+                MvEsc(nm, who, sizeof(who)); haveWho = true;
+            }
+            const StrId why = kp.reason == KEPT_RIGID ? S_WHY_RIGID : kp.reason == KEPT_TIGHT ? S_WHY_TIGHT : kp.reason == KEPT_JSON ? S_WHY_JSON :
+                              kp.reason == KEPT_UNREAD ? S_WHY_UNREAD : kp.reason == KEPT_MEDIUM ? S_WHY_MEDIUM : kp.reason == KEPT_HEAVY ? S_WHY_HEAVY :
+                              kp.reason == KEPT_PLATE ? S_WHY_PLATE : S_WHY_RULED;
+            char mesh[120], line[512]; MvEsc(kp.mesh.c_str(), mesh, sizeof(mesh));
+            TF(line, sizeof(line), S_MV_KEPT, who, mesh, T(why));
+            all += "#9A8F82"; all += line; all += "\n"; ++lines;
         }
     }
     if (lines == 0) all = T(kind == 1 ? S_MV_NONE_PACK : S_MV_NONE);

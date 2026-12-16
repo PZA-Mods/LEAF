@@ -134,6 +134,7 @@ namespace leaf
             { "Chest soft",   S_CHEST_SOFT,   S_TIP_CHEST_SOFT,   3.4f, 0.32f, 0.50f, 0.25f },
             { "Chest bouncy", S_CHEST_BOUNCY, S_TIP_CHEST_BOUNCY, 2.4f, 0.23f, 0.70f, 0.30f } };
         MyGUI::Button*   s_chest[3] = { 0 };
+        MyGUI::Button*   s_chestArmour = NULL;   // "Chest: by armour" (ChestByArmour, lit = on; PARA 2026-12-10)
         MyGUI::Button*   s_chestOff = NULL;      // "Chest: off" (PARA 2026-12-10: no way to turn it off in the window); lit while ChestSpring=0
         MyGUI::Button*   s_tabCoats = NULL;
         MyGUI::Button*   s_tabPacks = NULL;
@@ -519,8 +520,9 @@ namespace leaf
             y += 2 * (bh + gap);
             s_storm = Btn(x0, y, inner, bh, ""); PZA_MAIN(s_storm); y += bh + 2 * gap;   // under the wind presets: it belongs to the wind
             s_beads  = Btn(x0, y, inner, bh, ""); PZA_MAIN(s_beads); y += bh + gap;
-            s_copies = Btn(x0, y, inner, bh, ""); PZA_MAIN(s_copies); y += bh + gap;
-            s_method = Btn(x0, y, inner, bh, ""); PZA_MAIN(s_method); y += bh + 2 * gap;
+            s_copies = Btn(x0, y, inner, bh, ""); PZA_MAIN(s_copies); y += bh + 2 * gap;
+            // (no Copy method button since 2026-12-10, the user: method 1 was settled long ago; a player picked 0 from the window and lost
+            // pack sway. ClothCopyMethod stays an ini key for us; Settings.cpp forces 1.)
             #undef PZA_MAIN
             s_reload = Btn(x0, y, w2, bh, T(S_RELOAD));
             s_close  = Btn(x0 + w2 + gap, y, w2, bh, T(S_CLOSE));
@@ -595,7 +597,7 @@ namespace leaf
                     if (p == 2) { s_swing = Btn(x0, cy, w2, bh, ""); cy += bh + gap; }
                     if (p == 2) { s_overPacks = Btn(x0, cy, w2, bh, T(S_OVER_PACKS)); s_overWeapons = Btn(x0 + w2 + gap, cy, w2, bh, T(S_OVER_WEAPONS)); cy += bh + gap; }
                     if (p == 3) { for (int k = 0; k < 3; ++k) s_chest[k] = Btn(x0 + k * (w3 + gap), cy, w3, bh, T(kChestFeels[k].name)); cy += bh + gap; }
-                    if (p == 3) { s_chestOff = Btn(x0, cy, w2, bh, T(S_CHEST_OFF)); cy += bh + gap; }
+                    if (p == 3) { s_chestOff = Btn(x0, cy, w2, bh, T(S_CHEST_OFF)); s_chestArmour = Btn(x0 + w2 + gap, cy, w2, bh, T(S_CHEST_ARMOUR)); cy += bh + gap; }
                     s_mvTitle[p] = Text(x0, cy, inner, th); SetCaption(s_mvTitle[p], T(S_MOVING)); cy += th;
                     const int mvH = winH - P(46) - cy;
                     s_mvText[p] = Text(x0, cy, inner, mvH > P(40) ? mvH : P(40));
@@ -646,7 +648,6 @@ namespace leaf
             if (w == s_beads)  return T(S_TIP_BEADS);
             if (w == s_storm)  return T(S_TIP_STORM);
             if (w == s_copies) return T(S_TIP_COPIES);
-            if (w == s_method) return T(S_TIP_METHOD);
             if (w == s_reload) return T(S_TIP_RELOAD);
             if (w == s_minBtn) return T(S_TIP_MINIMIZE);
             if (w == s_helpBtn) return T(S_TIP_HELP);
@@ -666,6 +667,7 @@ namespace leaf
             if (w == s_overWeapons) return T(S_TIP_OVER_WEAPONS);
             for (int k = 0; k < 3; ++k) { if (w == s_pgFeel[2][k]) return T(kCoatFeels[k].tip); if (w == s_pgFeel[3][k]) return T(kPackFeels[k].tip); if (w == s_chest[k]) return T(kChestFeels[k].tip); }
             if (w == s_chestOff) return T(S_TIP_CHEST_OFF);
+            if (w == s_chestArmour) return T(S_TIP_CHEST_ARMOUR);
             for (int i = 0; i < 4; ++i) if (w == s_feel[i]) return T(kFeels[i].tip);
             for (int i = 0; i < NSL && i < NSLMAX; ++i)
             {
@@ -735,7 +737,6 @@ namespace leaf
             SetCaption(s_beads, T(s.enabled ? S_BEADS_ON : S_BEADS_OFF));
             SetCaption(s_storm, T(s.stormBoost ? S_STORM_ON : S_STORM_OFF));
             SetCaption(s_copies, T(s.clothCopy ? S_COPIES_ON : S_COPIES_OFF));
-            SetCaption(s_method, TF(b, sizeof(b), S_METHOD, s.clothCopyMethod == 0 ? "0" : "1"));
             s_lastCell = -1;
             // pages
             const bool cape = s_page == 1, mainPg = s_page == 0;
@@ -787,6 +788,7 @@ namespace leaf
                     s_chest[k]->setStateSelected(m);
                 }
             if (s_chestOff) { s_chestOff->MyGUI::Widget::setVisible(s_page == 3); s_chestOff->setStateSelected(!s.chestSpring); }
+            if (s_chestArmour) { s_chestArmour->MyGUI::Widget::setVisible(s_page == 3); s_chestArmour->setStateSelected(s.chestByArmour); }
             s_mvNext = 0;   // the "Moving now" list refreshes at once
             if (s_capeText) s_capeText->MyGUI::Widget::setVisible(cape);
             for (int i = 0; i < 4; ++i) if (s_feel[i]) s_feel[i]->MyGUI::Widget::setVisible(cape);
@@ -858,7 +860,6 @@ namespace leaf
             if (w == s_beads)  { SetIniInt("Enabled", g_settings.enabled ? 0 : 1); what = "beads"; }
             if (w == s_storm)  { SetIniInt("StormBoost", g_settings.stormBoost ? 0 : 1); what = "storm wind"; }
             if (w == s_copies) { SetIniInt("ClothCopy", g_settings.clothCopy ? 0 : 1); what = "cloth copies"; }
-            if (w == s_method) { SetIniInt("ClothCopyMethod", g_settings.clothCopyMethod == 0 ? 1 : 0); what = "copy method"; }
             if (w == s_reload) what = "reload";
             if (w == s_helpBtn || (w && w == s_help.back))
             {   // "?" opens the help page, "?" again or Back closes it
@@ -902,6 +903,7 @@ namespace leaf
             if (w && w == s_overPacks) { SetIniInt("ClothOverPacks", g_settings.clothOverPacks ? 0 : 1); what = "cloth over packs"; }
             if (w && w == s_overWeapons) { SetIniInt("ClothOverWeapons", g_settings.clothOverWeapons ? 0 : 1); what = "cloth over weapons"; }
             if (w && w == s_chestOff) { SetIniInt("ChestSpring", 0); what = "chest spring off"; }
+            if (w && w == s_chestArmour) { SetIniInt("ChestByArmour", g_settings.chestByArmour ? 0 : 1); what = "chest spring by armour"; }
             for (int k = 0; k < 3; ++k)
                 if (w && w == s_chest[k])
                 {
@@ -1071,7 +1073,7 @@ namespace leaf
                 s_win = NULL; s_img = NULL; s_open = false; s_tip = NULL; s_tipText = NULL; s_hover = NULL; s_tipShown = false;
                 s_mini = NULL; s_minBtn = NULL; s_helpBtn = NULL; pzahelp::Forget(s_help); s_dragArmed = false; s_bubble = NULL; s_bubbleText = NULL; s_bubbleUntil = 0;
                 s_tabMain = s_tabCape = s_tabCoats = s_tabPacks = NULL; s_armour = NULL; s_swing = NULL;
-                for (int p = 0; p < 4; ++p) { s_pgText[p] = NULL; s_pgOn[p] = NULL; s_pgOff[p] = NULL; s_mvTitle[p] = NULL; s_mvText[p] = NULL; for (int k = 0; k < 3; ++k) s_pgFeel[p][k] = NULL; } for (int k = 0; k < 3; ++k) s_chest[k] = NULL; s_chestOff = NULL; s_nMain = 0; s_capeText = NULL; s_weapons = NULL; s_pack = NULL; s_overPacks = NULL; s_overWeapons = NULL; s_drag = -1;
+                for (int p = 0; p < 4; ++p) { s_pgText[p] = NULL; s_pgOn[p] = NULL; s_pgOff[p] = NULL; s_mvTitle[p] = NULL; s_mvText[p] = NULL; for (int k = 0; k < 3; ++k) s_pgFeel[p][k] = NULL; } for (int k = 0; k < 3; ++k) s_chest[k] = NULL; s_chestOff = NULL; s_chestArmour = NULL; s_nMain = 0; s_capeText = NULL; s_weapons = NULL; s_pack = NULL; s_overPacks = NULL; s_overWeapons = NULL; s_drag = -1;
                 s_preSave = NULL; for (int k = 0; k < NPRE; ++k) s_pre[k] = NULL; s_preArmed = false;
                 for (int i = 0; i < NSLMAX; ++i) { s_slText[i] = NULL; s_slTrack[i] = NULL; s_slFill[i] = NULL; s_slReset[i] = NULL; s_slWheel[i] = 0; }
                 for (int i = 0; i < 4; ++i) s_feel[i] = NULL;
