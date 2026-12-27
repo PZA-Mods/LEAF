@@ -78,13 +78,33 @@ namespace leaf
                     o.switched = lying != was;
                     if (lying)
                     {
-                        V3 ax = o.shB - o.shA; const float al = sqrtf(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z);
+                        V3 ax = o.shA - o.shB; const float al = sqrtf(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z);
                         if (al > 1e-3f)
                         {
                             { const float inv = 1.0f / al; ax = V3(ax.x * inv, ax.y * inv, ax.z * inv); }
-                            if (ax.x * o.xw.x + ax.y * o.xw.y + ax.z * o.xw.z < 0.0f) ax = V3(-ax.x, -ax.y, -ax.z);   // keep left and right
+                            // +x is the wearer's left. 2026-12-25: it was the shoulder line turned to agree with the node's x, so a body lying
+                            // the other way round than its heading (a ragdoll) got its back and front swapped: the cape lay on the chest.
                             const V3 fw = beads::Cross(ax, tu); const float fl = sqrtf(fw.x * fw.x + fw.y * fw.y + fw.z * fw.z);
                             if (fl > 1e-3f) { o.xw = ax; o.upw = tu; o.fwd = Scale(fw, fl); }
+                        }
+                    }
+                    else
+                    {   // 2026-12-25: upright, but the POSE turns the body away from its heading: front and back follow the shoulders. Up to 45 deg
+                        // (walking, fighting, a twist) the heading alone, as before; from 90 deg the shoulders alone; eased in between.
+                        const float hx = o.shA.x - o.shB.x, hz = o.shA.z - o.shB.z, hl = sqrtf(hx * hx + hz * hz);   // the left, flat; forward = left x up
+                        const float nx = o.fwd.x, nz = o.fwd.z, nl = sqrtf(nx * nx + nz * nz);
+                        if (hl > 0.5f * wpm && nl > 1e-3f)
+                        {
+                            const float fx = -hz / hl, fz = hx / hl, ux = nx / nl, uz = nz / nl;
+                            const float ang = atan2f(uz * fx - ux * fz, ux * fx + uz * fz);      // about +y, from the heading to the shoulders' forward
+                            const float w0 = (fabsf(ang) - 0.7853982f) / 0.7853982f;
+                            if (w0 > 0.0f)
+                            {
+                                const float w = w0 < 1.0f ? w0 * w0 * (3.0f - 2.0f * w0) : 1.0f, t = ang * w, cs_ = cosf(t), sn = sinf(t);
+                                const V3 fo = o.fwd, xo = o.xw;
+                                o.fwd = V3(fo.x * cs_ + fo.z * sn, fo.y, fo.z * cs_ - fo.x * sn);
+                                o.xw = V3(xo.x * cs_ + xo.z * sn, xo.y, xo.z * cs_ - xo.x * sn);
+                            }
                         }
                     }
                 }

@@ -3014,6 +3014,7 @@ namespace
         std::vector<unsigned char> acvImg; std::vector<float> acvRest, acvRestN;   // its buffer image (only cloth vertices change) and write-back
         WobbleBuf() : buf(NULL), vsize(0), posOff(0), count(0), binding(NULL), mgr(NULL), source(0), dynamic(false), sub(0), normOff(0), hasNorm(false), vrState(0) {}
     };
+    static int s_copyChildNodes = 0;   // garment copies hung on a child of the character node (F125)
     struct GarmentCopy
     {
         Ogre::Entity* src;                 // Kenshi's worn entity (never destroyed by LEAF)
@@ -3884,6 +3885,11 @@ namespace
         if (c.sm)
         {
             if (g.host && g.ent && g.ent->getParentSceneNode() == g.host) g.host->detachObject(g.ent);
+            else if (g.host && g.node && g.ent)
+            {   // on the child node: off the character now, so nothing of ours is left under its node when Kenshi rebuilds it
+                if (g.ent->getParentSceneNode() == g.node) { g.node->detachObject(g.ent); c.sm->destroySceneNode(g.node); }
+                g.node = NULL;   // not the copy's parent any more = destroyed with the character node
+            }
             // counted only when the entity really leaves LEAF's set: copies that fail half-way through creation also
             // pass here, and a retry after a fault must not count twice (2026-11-01: made 358, retired 439)
             if (g.ent && s_leafCopies.erase(g.ent)) ++s_copiesRetired;
@@ -6465,17 +6471,38 @@ namespace
         // "space" node was left behind or frozen (floating coats, 2026-10-27 22:56-23:10).
         if (!g.shared && !g_settings.clothCopyBeside && g.ent)
         {
-            if (g.ent->getParentSceneNode() != cn)
+            // On an identity CHILD of that node, like the cape (F125): Kenshi's portrait renderer copies every object attached directly
+            // to the body's node onto the body's skeleton. This copy has its own skeleton and cloth bones, so the portrait came out
+            // dark or stretched after a gear change (player report 2026-12-24). From a child node the portrait shows Kenshi's own item.
+            Ogre::SceneNode* const at = g.ent->getParentSceneNode();
+            if (g_settings.capeChildNode && c.sm && cn->getCreator() == c.sm)
             {
-                if (g.ent->getParentSceneNode()) g.ent->getParentSceneNode()->detachObject(g.ent);
+                if (!at || at != g.node || at->getParentSceneNode() != cn)
+                {
+                    if (at) at->detachObject(g.ent);
+                    if (at && at == g.node) c.sm->destroySceneNode(g.node);   // empty now; not the copy's parent any more = gone already
+                    g.node = cn->createChildSceneNode();
+                    g.node->attachObject(g.ent);
+                    ++s_copyChildNodes;
+                    if (s_copyChildNodes == 1) RLog("garment copies hang on a child of the character node (portrait-safe)");
+                }
+                g.node->_getDerivedPositionUpdated();   // this frame's pose reads it below: never last frame's place
+            }
+            else if (at != cn)
+            {
+                if (at) at->detachObject(g.ent);
                 cn->attachObject(g.ent);
+                if (at && at == g.node) { c.sm->destroySceneNode(g.node); g.node = NULL; }
             }
             g.host = cn;
         }
-        else if (!g.shared && g.host && g.node && g.ent && g.ent->getParentSceneNode() != g.node)
+        else if (!g.shared && g.host && g.ent)
         {
-            // back to the beside view: move the copy to its own node again
-            if (g.ent->getParentSceneNode()) g.ent->getParentSceneNode()->detachObject(g.ent);
+            // back to the beside view: move the copy to a node of its own under the space again
+            Ogre::SceneNode* const at = g.ent->getParentSceneNode();
+            if (at) at->detachObject(g.ent);
+            if (at && at == g.node) c.sm->destroySceneNode(g.node);
+            g.node = c.space->createChildSceneNode();
             g.node->attachObject(g.ent);
             g.host = NULL;
         }

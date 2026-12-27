@@ -238,9 +238,33 @@ struct LooseResult
     headtail::Skull skull;           // headTails mode: the skull the tails were measured from (its collider)
     bool skirt; int skirtBelow, skirtGap;   // legwear with nothing between the legs (2026-11-15): swings like a coat's skirt, not trousers
     float pelvisY;
+    int cloakArmKept;                // leaf.json "cloak": vertices >= 50% on the arms kept on their arm (2026-11-30)
+    int cloakArmFree;                // leaf.json "cloak": arm-skinned vertices behind the arm, left free as the back panel (2026-12-20)
     LooseResult() : danglers(0), sheets(0), rigidItem(false), legwear(false), footwear(false), bodysuit(false), packStraps(0), packPoles(0),
-                    headTails(0), headCandidates(0), headShort(0), headWrap(0), headFront(0), headTip(0), skirt(false), skirtBelow(0), skirtGap(0), pelvisY(10.0f) {}
+                    headTails(0), headCandidates(0), headShort(0), headWrap(0), headFront(0), headTip(0), skirt(false), skirtBelow(0), skirtGap(0), pelvisY(10.0f), cloakArmKept(0), cloakArmFree(0) {}
 };
+
+// leaf.json "cloak" (2026-12-20, the Wheatstraw Cape in game: "barely moves"): whether an arm-skinned vertex hangs BEHIND its arm at
+// the bind pose (offset from the nearest point on the UpperArm-Forearm-Hand bones points backwards, -z, by more than 0.6 x its
+// distance). That cape's author skinned most of its back panel to the upper arms (121 / 146 of its 210 / 242 arm-led vertices
+// are behind the arm), so the quarter share kept the back stiff (6 % of the cape mostly cloth); a vertex behind the arm is the
+// back panel and swings, one beside or in front of the arm is a drape and stays on the arm. False without the arm bones.
+inline bool CloakArmBehind(const Skeleton& sk, const V3& q)
+{
+    static const char* const seg[4][2] = { { "Bip01 L UpperArm", "Bip01 L Forearm" }, { "Bip01 L Forearm", "Bip01 L Hand" },
+                                           { "Bip01 R UpperArm", "Bip01 R Forearm" }, { "Bip01 R Forearm", "Bip01 R Hand" } };
+    float bd = 1e9f; V3 nearP(0, 0, 0);
+    for (int s = 0; s < 4; ++s)
+    {
+        const int a = sk.Find(seg[s][0]), b = sk.Find(seg[s][1]);
+        if (a < 0 || b < 0 || (size_t)a >= sk.pos.size() || (size_t)b >= sk.pos.size()) continue;
+        const V3 A = sk.pos[a], ab = sk.pos[b] - A;
+        const float l2 = Dot(ab, ab); float tt = l2 > 1e-8f ? Dot(q - A, ab) / l2 : 0.0f; tt = tt < 0 ? 0 : (tt > 1 ? 1 : tt);
+        const V3 c = A + ab * tt; const float dd = Len(q - c);
+        if (dd < bd) { bd = dd; nearP = c; }
+    }
+    return bd < 1e8f && bd > 1e-6f && q.z - nearP.z < -0.6f * bd;
+}
 
 namespace detail
 {
@@ -295,6 +319,7 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
     const std::vector<int>& piece = R.piece;
     R.dangle.assign(n, 0.0f);
     std::vector<float>& dangle = R.dangle;
+    std::vector<char> cloakBehind;   // leaf.json "cloak": arm-skinned vertices behind their arm (the back panel), left free
     if (lp.headTails)
     {   // headwear (HeadTails.h): each tail becomes a piece of its own (a strip -> one chain), pinned where it leaves the band;
         // everything else keeps the item's own weights. No other rule applies to a hat.
@@ -360,6 +385,7 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
                          && (pel < 0 || sqrtf((cen.x - sk.pos[pel].x) * (cen.x - sk.pos[pel].x) + (cen.z - sk.pos[pel].z) * (cen.z - sk.pos[pel].z)) >= lp.sheetOffAxis);
             sheetP[it->first] = sh; if (sh) ++R.sheets;
         }
+        std::vector<float> cloakArm;   // leaf.json "cloak": each vertex's own weight share on the arm bones (empty: not a cloak sheet)
         if (lp.forceSheet && !lp.packStraps && !lp.stripsOnly)
         {
             float gTop = -1e9f, gBot = 1e9f;
@@ -367,11 +393,33 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
             const float gH = gTop - gBot;
             if (gH > 4.0f)
             {
+                // a mantle's side panels skinned to the arms mostly follow the arms (2026-11-30, the Wheatstraw Cape, Workshop
+                // 2143799545: 30-33% of its 710 vertices are >= 50% on UpperArm / Forearm / Hand; fully freed, the arm swing threw them
+                // over the head, grid stretch x3.46 at a jog; fully pinned, the grids shrank to a narrow back strip that stretched
+                // x8.5). A vertex >= 50% on the arms keeps a quarter of its sheet share, below that it loses 1.5 x its arm share,
+                // so the grids still span the panels while the arms carry them. The Warlord cloak has 0 arm-skinned vertices.
+                std::vector<char> armBone(sk.name.size(), 0);
+                for (size_t b = 0; b < sk.name.size(); ++b)
+                {
+                    const std::string& nm = sk.name[b];
+                    armBone[b] = (nm.find("UpperArm") != std::string::npos || nm.find("Forearm") != std::string::npos ||
+                                  nm.find("Hand") != std::string::npos || nm.find("Finger") != std::string::npos) ? 1 : 0;
+                }
+                cloakArm.assign(n, 0.0f);
                 for (size_t v = 0; v < n; ++v)
                 {
                     if (isD[piece[v]]) continue;
                     float r = (gTop - gm.pos[v].y) / gH * 2.0f - 0.25f;   // top ~12.5% (collar/shoulders) pinned; smooth ramp to 0.85
                     dangle[v] = r < 0 ? 0 : (r > 0.85f ? 0.85f : r);
+                    float tot = 0.0f, arm = 0.0f;
+                    for (int k = 0; k < IN_W; ++k)
+                    {
+                        const float w = gm.weight[v * IN_W + k]; const int bi = gm.bone[v * IN_W + k];
+                        if (!(w > 0.0f) || !(w < 1e30f)) continue;
+                        tot += w; if (bi >= 0 && (size_t)bi < armBone.size() && armBone[bi]) arm += w;
+                    }
+                    cloakArm[v] = tot > 0.0f ? arm / tot : 0.0f;   // applied after the sheet / strip pass below, so nothing frees them again
+                    if (cloakArm[v] >= 0.5f && CloakArmBehind(sk, gm.pos[v])) { if (cloakBehind.size() != n) cloakBehind.assign(n, 0); cloakBehind[v] = 1; }
                 }
                 ++R.sheets;
             }
@@ -392,6 +440,15 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
             float r = lp.packStraps ? u * 2.5f - 0.5f : u * 6.0f - 0.25f;           // pack tassel: the buckle third stays on the bag
             dangle[v] = r < 0 ? 0 : (r > 1 ? 1 : r);
         }
+        if (cloakArm.size() == n)
+            for (size_t v = 0; v < n; ++v)
+            {
+                if (isD[piece[v]]) continue;   // a strip keeps its own ramp
+                const float share = cloakArm[v];
+                if (cloakBehind.size() == n && cloakBehind[v]) { ++R.cloakArmFree; continue; }   // behind the arm: the back panel swings
+                if (share >= 0.5f) { dangle[v] *= 0.25f; ++R.cloakArmKept; }
+                else if (share > 0.0f) dangle[v] *= 1.0f - 1.5f * share;
+            }
     }
     {   // rigid item: >= 85% of vertices follow one bone
         std::map<int, int> dom;
@@ -668,7 +725,7 @@ inline void Loosen(const Garment& gm, const Skeleton& sk, const std::vector<V3>&
         const bool stripsNow = lp.stripsOnly || (lp.bodysuitStill && R.bodysuit);   // only dangler strips: no grids, no draped sheets
         float lv = (R.rigidItem || lp.packStraps || stripsNow || (R.legwear && lp.legwearStrips && !R.skirt)) ? 0.0f : l * h;
         if (dangle[v] > lv && !(stripsNow && sheetP[piece[v]])) lv = dangle[v];
-        if (armW > 0.5f) lv = (d < 0.6f || (lowArmW > 0.5f && d < 1.0f)) ? 0.0f : lv * 0.5f;
+        if (armW > 0.5f && !(cloakBehind.size() == n && cloakBehind[v])) lv = (d < 0.6f || (lowArmW > 0.5f && d < 1.0f)) ? 0.0f : lv * 0.5f;
         if (R.footwear) lv = 0;
         R.loose[v] = lv;
     }
@@ -1387,6 +1444,8 @@ inline bool Generate(const Garment& gm, const Skeleton& sk, const std::vector<V3
     }
     if (R.loose.danglers) R.log.push_back("rule: " + Num(R.loose.danglers) + " dangling strips");
     if (R.loose.sheets) R.log.push_back("rule: " + Num(R.loose.sheets) + " draped sheets (looseness capped at 0.8)");
+    if (R.loose.cloakArmKept) R.log.push_back("rule: cloak sheet: " + Num(R.loose.cloakArmKept) + " vertices skinned to the arms mostly follow the arms (a quarter share)");
+    if (R.loose.cloakArmFree) R.log.push_back("rule: cloak sheet: " + Num(R.loose.cloakArmFree) + " arm-skinned vertices hang behind the arm: they swing with the back panel");
     float cell = P.cell > 0.2f ? P.cell : 0.2f;
     int chains = P.maxChains;
     for (int t = 1; t <= P.maxTries; ++t)
