@@ -1,5 +1,7 @@
 # LEAF – Loose Ends Attachment Framework
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/V1V52D7I3O)
+
 An RE_Kenshi plugin that gives **dangling things real motion**: prayer beads, pendants,
 necklaces and tassels, with capes and cloaks coming next. Pieces swing as characters move.
 They collide with the legs and the ground, react to the game's wind, and respect pause and
