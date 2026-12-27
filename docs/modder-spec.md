@@ -1,256 +1,271 @@
-# LEAF modder spec (draft, leaf.json version 1)
+# LEAF spec: `leaf.json` version 1
 
-**Status: DRAFT for LEAF 1.0.** Nothing here is final until LEAF 1.0 ships. Author: PZA. Licence: this text is part of
-LEAF (GPLv3 or later).
+Every key LEAF reads, what it does, and in which game. Rigging a mesh by hand (bone names, parenting, the two meshes) is in
+[rigging.md](rigging.md). To choose a route first, start at [modders.md](modders.md).
 
-LEAF (Loose Ends Attachment Framework) is an RE_Kenshi plugin that simulates capes, cloth, chains, beads and tassels on
-Kenshi characters. A content mod makes something move with LEAF in one of three ways, from least to most work:
+Checked against the released code: **LEAF 1.0.0-beta.8.2** (RE_Kenshi) and **LEAF on Meitou 0.6.25**, December 2026. The format is a
+draft until LEAF 1.0. Changes before then are listed in the release notes.
 
-1. **Nothing at all (auto-cloth, opt-in beta in 1.0).** If the player turns auto-cloth on, LEAF rigs loose garments
-   by itself at run time. You can opt your items out (see `autocloth` below).
-2. **Bone names (the LEAF Rig Convention).** Give your mesh's skeleton bones named by the convention. No code, no JSON.
-3. **`leaf.json`.** A small file in your mod folder that picks the rig source per item, tunes it, defines simple
-   chains on body bones, and holds your credits.
+## The file
 
-The code that implements this spec: `src/RigConvention.h` (bone names), `src/LeafJson.h` (leaf.json and the
-precedence rule). Both are pure C++ (offline tests and fuzzers live in the development repository).
-
----
-
-## 1. The LEAF Rig Convention (bone names)
-
-LEAF looks at the bone names of every worn item's skeleton. Two patterns:
-
-| Pattern | What it is |
-|---|---|
-| `LEAF_cloth_<name>_r<row>_c<col>` | one cell of a cloth grid (cape, skirt, banner). Row 0 is pinned. |
-| `LEAF_cloth_<name>_root` | optional: the grid's root bone (row 0 may hang from it). |
-| `LEAF_chain_<name>_<NN>` | one link of a chain (tassel, strap, braid, ponytail). Link `01` is pinned. |
-
-Rules:
-
-- **`<name>`**: 1 to 47 characters from `A-Z a-z 0-9 _ -`. It may contain underscores (`coat_g0` is fine): LEAF reads
-  the row, column and link numbers from the END of the bone name. Names are case-sensitive.
-- **Numbers**: 1 to 3 decimal digits; leading zeros are allowed (`r01_c02` = `r1_c2`). Rows and columns count from 0,
-  chain links from 01.
-- **Cloth grids**: every cell `r0..R-1 x c0..C-1` must exist exactly once. At least 2 x 2, at most **14 rows x 12
-  columns**. A missing cell rejects the whole grid (LEAF logs which grid and why).
-- **Chains**: links `01..N` without gaps or repeats, 2 to **32** links.
-- **Per skeleton**: up to 8 cloth grids and 8 chains. Bones starting with `LEAF_cloth_` / `LEAF_chain_` that don't
-  parse are counted and logged as malformed; they never become rig bones.
-- **Parenting** (checked by LEAF, each failure logged with the rig's name):
-  - a cloth cell may hang from the cell **directly above it** (same column, row - 1), from the grid's `_root`, or from
-    any bone outside the grid (a body bone, or another rig's bone: a tassel on a cape hem is fine);
-  - a row-0 cell may NOT hang from any cell of its own grid; the root may not hang from its own cells;
-  - a chain link may hang from the **link before it** or from a bone outside the chain; link 01 may not hang from
-    its own chain;
-  - no parent loops, no out-of-range parents.
-  Both "flat" rigs (every bone hangs from one body bone or the root) and "chained" rigs (each bone hangs from the one
-  above, as Blender makes them) work; LEAF logs which style it found.
-- **The anchor**: the bone row 0 / link 01 hangs from. It is where the rig is pinned to the body.
-
-### Kenshi limits you must respect
-
-- **60 bones per submesh** (Kenshi's skin shader, `data\materials\deferred\skin.hlsl`, `#define BONES 60`). Body bones
-  your garment already uses count too. A 7 x 6 grid = 42 cloth bones, leaving 18 for the body: plan for it, or split
-  the garment into submeshes.
-- **3 bone weights per vertex** are read by the GPU. Weight to at most 3 bones (Kenshi IO keeps the 3 heaviest).
-- **Vertex layout**: export WITH tangents AND binormals (Kenshi IO: `export_tangents`, `export_binormals`), like
-  vanilla meshes. A mesh without binormals draws in some sessions and not in others; LEAF refuses such a mesh and logs
-  it (its load-time vertex-layout check).
-- Bind pose: model space, +Z is the wearer's front. Kenshi's model scale is about 10 units per metre.
-- **Kenshi makes every worn mesh share the body's skeleton without checking it matches.** A worn mesh weighted to
-  extra (cloth) bones draws scrambled, in the world and in the portraits. So the item you WEAR must be skinned to the
-  body skeleton only; put the cloth bones on a separate rig mesh and name it with `rig_mesh` (below).
-
-### Worn mesh and cloth rig (`rig_mesh`)
-
-Ship two meshes per body: the **worn** mesh (body bones only, linked to Kenshi's `male_skeleton.skeleton` /
-`female_skeleton.skeleton`; this is what the item record points at) and the **rig** mesh (the same garment with your
-Rig Convention bones, its own `.skeleton` = the body skeleton with the cloth bones appended). The rule
-`{ "mesh": "my_cape_worn.mesh", "rig_mesh": "my_cape.mesh" }` makes LEAF hide the worn mesh and hang the rig on the
-wearer while LEAF draws it; when LEAF doesn't (far away, LEAF removed, a fault), the worn mesh shows, so the item
-never vanishes. Portraits always show the worn mesh. The rig takes the worn item's materials (texture, dye) when both
-meshes have the same submeshes in the same order. PZA's `worn_from_rig` tool makes the worn mesh from the rig (each
-cloth weight moves to the body bone that cloth hangs from).
-
----
-
-## 2. leaf.json
-
-Put `leaf.json` in your mod's folder (next to your `.mod`). It is UTF-8 **strict JSON**: no comments, no trailing
-commas, double quotes only, no duplicate keys. To write a comment, use a key starting with `_` (`"_comment": "..."`):
-LEAF ignores those silently. Any other unknown key is a **warning** in the log (so a typo is easy to find), never an
-error.
-
-### Full example
+Put `leaf.json` in your mod's folder, next to your `.mod`. Both games read the same file.
 
 ```json
 {
   "leaf": 1,
   "mod": "My Cape Mod",
-  "credits": [ { "name": "Your name", "role": "mesh and rig" }, "A friend" ],
+  "credits": [ { "name": "Your name", "role": "mesh and rig" } ],
   "items": [
-    {
-      "mesh": "my_cape.mesh",
-      "use": "bones",
-      "preset": "cape",
-      "layer": "outermost",
-      "stiffness": 0.4,
-      "looseness": 0.6,
-      "wind_drag": 1.0,
-      "max_swing": 75,
-      "gravity": 1.0,
-      "colliders": true,
-      "pins": { "rows": [0], "cells": [[1, 0], [1, 5]] },
-      "rigs": { "*": { "wind_drag": 1.2 }, "hood": { "stiffness": 0.8 } }
-    },
-    {
-      "item": "12345-my_cape_mod.mod",
-      "mesh": "my_belt.mesh",
-      "attach": [
-        { "type": "chain", "name": "tassel", "bone": "Bip01 Pelvis", "offset": [1.0, -0.5, 1.2],
-          "links": 6, "length": 3.0, "piece": "my_bead.mesh", "preset": "bead_strand", "wind_drag": 0.05 }
-      ]
-    },
+    { "mesh": "my_cape_worn_m.mesh", "rig_mesh": "my_cape_m.mesh", "stiffness": 0.3 },
+    { "mesh": "my_long_cloak_m.mesh", "autocloth": "force", "feel": "cloth", "cloak": true },
     { "mesh": "my_tight_vest.mesh", "autocloth": false }
   ]
 }
 ```
 
-A complete example mod folder (no game files): `examples/leaf-example-cape/`.
+Write **strict JSON**: UTF-8, double quotes, no comments, no trailing commas, no key twice. LEAF on Meitou forgives comments and trailing
+commas, but RE_Kenshi rejects the whole file. For a comment, use a key that starts with an underscore: `"_comment": "..."`.
 
-### Top level
+| Key | Type | Meaning |
+|---|---|---|
+| `leaf` | whole number, **needed** | the version of the format: `1` |
+| `mod` | text | a name for your mod |
+| `credits` | list | up to 32 names, or `{ "name": ..., "role": ... }`. Kept with the file. The LEAF window doesn't show them yet |
+| `items` | list | up to 512 rules, below |
 
-| Key | Type | Required | Meaning |
+## What works where
+
+| Key | RE_Kenshi | Meitou |
+|---|---|---|
+| `mesh` | yes | yes |
+| `item` (match by string id) | **not yet:** a rule with `item` never matches | yes, but it doesn't tune a hand rig |
+| `rig_mesh`, tuning numbers, `rigs`, `spread` | yes | yes |
+| `autocloth`, `feel`, `cloak`, `pin`, `wrap`, `use` | yes | yes |
+| `chains` (tails on a body mesh) | ignored | yes |
+| `flight`, `trail`, `air`, `regions`, `attach_rig` | no | yes |
+
+If your mod is for both games, match by `mesh`.
+
+**Read but not used yet, in either game:** `attach`, `pins`, `layer`, `"colliders": true / false`, and every `preset` other than `tail` and
+`cable` on body chains. Nothing acts on them. Don't add `attach` to an item you want to move: on RE_Kenshi, a rule with `attach` and no
+`use` also switches auto-cloth off for that item.
+
+## Item rules
+
+| Key | Value | Default | Meaning |
 |---|---|---|---|
-| `leaf` | whole number | **yes** | schema version. This LEAF reads `1`. A file without it, or with a newer number, is ignored (logged). |
-| `mod` | string | no | display name for the log and the LEAF window. |
-| `credits` | array | no | strings, or `{ "name": ..., "role": ... }`. Up to 32. Shown by LEAF; please credit everyone whose work you used. |
-| `items` | array | no | item rules, below. Up to 512. |
+| `mesh` | text | | the worn mesh's file name. Folder and case are ignored |
+| `item` | text | | the item's string id. See the table above |
+| `rig_mesh` | text | | your hand rig, drawn instead of `mesh`. See [rigging.md](rigging.md) |
+| `autocloth` | `true`, `false`, `"force"` | | `false` keeps the item still. `"force"` lets it move even if it is heavy armour, metal plate, or mostly tight to the body |
+| `feel` | `"cloth"`, `"light"`, `"medium"`, `"heavy"` | from the armour class | how it moves. `"cloth"` is the liveliest |
+| `cloak` | `true`, `false` | `false` | drapes the whole garment as one sheet from the shoulders. For cloaks that tear at the waist, and for short capes that end near the hips |
+| `pin` | `"auto"`, `"top"`, `"rigid"` | off | tells the automatic rig where the cloth is attached. See below |
+| `wrap` | `true`, `false` | `false` | one seamless ring of cloth, for skirts and ponchos that go all the way round. It applies when the cloth covers at least 330 degrees |
+| `use` | `"none"`, `"autocloth"`, `"bones"`, `"attach"`, `"default"` | `"default"` | `"none"` switches LEAF off for the item. You rarely need the others: `"bones"` only goes with `rig_mesh`, and without one the item stays still |
+| `rigs` | object | | tuning per grid: `{ "<grid name>": { ... }, "*": { ... } }`, up to 16 |
+| `spread`, `flight` | object | | hand rigs that open at a run or in flight, below |
+| `trail` | 0 to 1 | 0 | Meitou, hand rigs: strips stream behind a runner |
+| `air` | 0.1 to 20 | 1 | Meitou, hand rigs: how much air the default cape solver gives this item |
+| `regions` | list | | Meitou, backpacks: parts that hang or wave, below |
+| `chains` | list | | Meitou: chains on a body mesh, below |
+| `attach_rig` | text | | Meitou: a sash on a weapon, below |
 
-### Item rules
+A rule needs `mesh` or `item`. With both, both must match.
 
-Each rule matches worn items by **`mesh`** (the mesh file name; folder and case are ignored) and/or **`item`** (the
-item's string id). A rule needs at least one of them; with both, both must match.
+### Automatic cloth: which rule for which problem
 
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `mesh` | string | | mesh file name, e.g. `my_cape.mesh` |
-| `item` | string | | item string id |
-| `rig_mesh` | string | | the cloth rig LEAF draws **instead of** the worn `mesh` (file name). Needs `mesh`; goes with `use` `"bones"` or no `use`. See "Worn mesh and cloth rig" below. |
-| `use` | `"default"`, `"bones"`, `"attach"`, `"autocloth"`, `"none"` | `"default"` | which rig source to use (see Precedence). `none` switches LEAF off for this item. |
-| `autocloth` | true / false / `"force"` | not set | `false` opts the item out of auto-cloth. `"force"` whitelists it: auto-cloth past the armour-class rule (heavy armour and metal plate are otherwise kept still) and past the 10% looseness check. The player's `LEAF.ini` switch still decides whether auto-cloth runs at all, and a rigid accessory (a backpack) stays rigid. `"force"` next to `"use": "none"`, `"bones"` or `"attach"` is an error. |
-| `feel` | `"cloth"`, `"light"`, `"medium"`, `"heavy"` | not set | how the garment moves under auto-cloth, instead of the feel its armour class gives it. `"cloth"` and `"light"` also count it as cloth or leather, so the armour-class rule no longer holds it still. Unknown values are a warning and are ignored. |
-| `cloak` | true / false | false | drape the whole garment as one cloak sheet, pinned at the shoulders, with a cape-like hem flutter, instead of cutting it into panels below the pelvis. For long cloaks that otherwise tear at the waist. Goes with auto-cloth (usually `"autocloth": "force"`). |
-| `attach` | array | | chains LEAF builds itself on a body bone (below). |
-| `rigs` | object | | per-rig tuning: `{ "<rig name>": { tuning }, "*": { tuning } }`. Up to 16. |
-| tuning keys | | | any key of the Tuning table, for every rig of the item. |
+LEAF rigs loose clothing by itself, and it is on by default. An item moves when at least 10 % of its vertices stand away from the body.
+Heavy and medium armour and metal plate stay still, but their cords, rags and straps swing.
 
-Tuning for one rig = the item's tuning keys, then `rigs."*"`, then `rigs."<name>"` (later wins). Keys you don't set
-keep LEAF's own defaults (and the player's Liveliness setting still applies on top).
+| Problem | Rule |
+|---|---|
+| Heavy or medium armour should move | `"autocloth": "force", "feel": "cloth"` |
+| A long cloak tears at the waist | `"autocloth": "force", "cloak": true` |
+| A short cape doesn't move | `"autocloth": "force", "cloak": true` |
+| The cloth comes loose in the wrong place | `"autocloth": "force", "pin": "auto"`, then try `"top"` |
+| Cloth hangs from a metal part | `"autocloth": "force", "pin": "rigid"` |
+| A skirt has a seam that opens | add `"wrap": true` |
+| It should not move at all | `"autocloth": false` |
 
-### Tuning
+`pin` measures along the cloth from where it is attached:
 
-| Key | Type | Range | Meaning |
-|---|---|---|---|
-| `preset` | string | `default`, `cape`, `heavy_cloak`, `light_cloth`, `bead_strand`, `hair` | a tuned starting point. Unknown names are a warning. |
-| `stiffness` | number | 0..1 | how strongly the cloth / chain keeps its shape. |
-| `looseness` | number | 0..1 | how far it may move away from its rest shape. |
-| `wind_drag` | number | 0..4 | how much the wind and the wearer's speed push it (beads ~0.05, cloth ~1). |
-| `max_swing` | number | 0..180 | largest swing angle in degrees. |
-| `gravity` | number | 0..4 | gravity multiplier. |
-| `colliders` | true / false | | collide with the wearer's body (on by default). |
-| `layer` | string | `skin`, `belt`, `over`, `outermost` | which worn layer it sits over (collides with everything below). |
-| `pins` | object | | which bones stay fixed to the body: `{ "rows": [0, 1], "cells": [[row, col], ...], "links": [1] }`. Replaces the default pins (row 0 / link 1). Up to 64 per list. Rows 0..13, columns 0..11, links 1..32. |
+- `"auto"`: from where the cloth touches the body, and from stiff parts it is joined to.
+- `"top"`: from the top edge of each piece.
+- `"rigid"`: only from stiff parts it is joined to.
 
-Numbers outside their range are **clamped** with a warning. A value of the wrong type (a string where a number goes, an
-unknown `layer`) **drops that one item** with an error naming the line; the other items still load.
+Two things no rule changes: the player can switch auto-cloth off, and on RE_Kenshi an item that sits almost completely on one bone, such as a
+backpack, isn't turned into cloth.
 
-### Attachments (`attach`, version 1: chains only)
+## Tuning numbers
 
-A chain LEAF builds itself: no extra bones in your mesh. Up to 8 per item.
+For hand rigs. (`chains` and `attach_rig` have their own keys, below. The automatic rig uses `feel`.)
 
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `type` | `"chain"` | no | the only type in version 1 (cloth comes from bones or auto-cloth). |
-| `name` | string | yes | rig name (same characters as a Rig Convention name); unique within the item. |
-| `bone` | string | yes | the body bone it hangs from, e.g. `"Bip01 Pelvis"`. |
-| `offset` | [x, y, z] | no | hang point in that bone's space, model units (about 10 per metre), each -100..100. |
-| `links` | whole number | yes | 2..32. |
-| `length` | number | yes | total length, model units, 0.01..100. |
-| `piece` | string | no | mesh file drawn for each link (a bead, a ring). |
-| tuning keys | | no | as above. |
+| Key | Range | On a hand rig |
+|---|---|---|
+| `stiffness` | 0 to 1 | resists bending and pulls back to the modelled shape. Never looser than the player's settings |
+| `looseness` | 0 to 1 | flutter. 0.5 changes nothing |
+| `max_swing` | 0 to 180 | the twist limit in degrees. It can only be made tighter |
+| `gravity` | 0 to 4 | multiplies the weight |
+| `wind_drag` | 0 to 4 | multiplies air and wind |
 
-### Matching and several mods
+For one grid, LEAF takes the item's own numbers, then `rigs."*"`, then `rigs."<grid name>"`. The later one wins. Numbers outside the range are
+moved to the nearest end.
 
-- All `leaf.json` files are read in **load order**. For a worn item, the **last** mod in the load order with a matching
-  rule wins (like Kenshi's own "last mod wins").
-- Inside one file the most specific rule wins: `mesh` + `item` > `item` > `mesh`; then the first one. Two rules with
-  the same match are a warning.
+## Spread: grids that open at a run
 
----
+For wings, tails and capes that fold at rest and open with speed. Hand rigs only.
 
-## 3. Precedence: which rig an item uses
-
-For every worn item LEAF picks ONE source, in this order, and logs the choice:
-
-1. **FCS item record** (stretch goal; not in 1.0's first builds): LEAF fields on the item record itself.
-2. **leaf.json**, if a rule matches:
-   - `"use": "none"`: nothing (LEAF leaves the item alone);
-   - `"use": "attach"`, or `"use"` not set and the rule has `attach`: the JSON chains;
-   - `"use": "bones"`: the Rig Convention bones; if the skeleton has no valid rig, nothing (never falls through);
-   - `"use": "autocloth"`: auto-cloth, if the player has it on and the garment suits it; otherwise nothing.
-   - `"autocloth": "force"`: auto-cloth if the player has it on, even for heavy armour, metal plate or a garment
-     that hugs the body (the whitelist).
-3. **Rig Convention bones** on the mesh's skeleton (tuned by a matching rule, if any).
-4. **Auto-cloth**, only if the player turned it on in `LEAF.ini` and the garment suits it. `"autocloth": false` in a
-   matching rule wins over this step. A mod can ask for auto-cloth, and whitelist a garment past LEAF's own suitability
-   rules with `"force"`, but never past the player's switch.
-5. **None.**
-
-The log line looks like this (in `RE_Kenshi_log.txt`, prefix `[LEAF]`):
-
+```json
+{
+  "mesh": "my_wings_worn_m.mesh",
+  "rig_mesh": "my_wings_m.mesh",
+  "spread": {
+    "from_speed": 3.5, "full_speed": 6.0, "ease": 0.4, "hold": 0.5,
+    "rigs": { "wingL": [0.86, 0.42, -0.30], "wingR": [-0.86, 0.42, -0.30] }
+  }
+}
 ```
-rig source for 'My Cape' (my_cape.mesh): Rig Convention bones - leaf.json says "use": "bones"; bone rigs 1, leaf.json rule from mods/MyCapeMod/leaf.json, auto-cloth off
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rigs` | needed | for each grid, the direction it points when open: +x is the wearer's left, +y up, +z the front |
+| `from_speed` | 3.5 | metres per second at which it starts to open |
+| `full_speed` | 6.0 | metres per second at which it is fully open |
+| `ease` | 0.4 | seconds to open or fold |
+| `hold` | 0.5 | how firmly it holds the open pose, 0 to 1 |
+
+- Each grid turns about its pinned row 0, until the line from row 0 to the last row points in that direction.
+- Characters walk at about 2 to 4 m/s and run at 10 to 12 m/s.
+- A grid you don't list never opens.
+- A direction more than 170 degrees from the folded grid is refused. Pick one nearer to how it hangs.
+- A mistake in the block is logged, and the grids hang as modelled. The rest of the item still works.
+
+## Flight: poses for a flying wearer (Meitou)
+
+For hand rigs that have a `spread`, together with PZA's WASD & Controller Support.
+
+```json
+"flight": {
+  "ease": 0.3,
+  "hover":  { "flap_hz": 4.0, "flap_deg": 25 },
+  "cruise": { "flap_hz": 2.0, "flap_deg": 8, "fade_from": 10, "fade_to": 20,
+              "rigs": { "wingL": [0.62, 0.30, -0.72], "wingR": [-0.62, 0.30, -0.72] } },
+  "dive":   { "rigs": { "wingL": [0.30, 0.15, -0.94], "wingR": [-0.30, 0.15, -0.94] } }
+}
 ```
 
----
+| Pose | What the grids do |
+|---|---|
+| `hover` | open as in `spread`, and beat |
+| `cruise` | point in the cruise direction. The beat fades out between `fade_from` and `fade_to` m/s |
+| gliding | the cruise pose without a beat |
+| `dive` | point in the dive direction, without a beat |
 
-### LEAF's built-in list
+- The numbers above are the defaults. The directions are yours to set.
+- Without a cruise direction a grid keeps the open pose. Without a dive direction it uses the cruise pose.
+- A beat goes up to 6 per second and 45 degrees each way.
+- `flight` without a `spread` is ignored, with a line in the log.
 
-LEAF ships its own `leaf.json` (in `mods\LEAF\`, and in LEAF on Meitou's folder). It whitelists or opts out garments whose
-own mods have no `leaf.json`, for example a Workshop cloak LEAF's class rule would otherwise hold still. It is read
-FIRST, so every other mod's `leaf.json` ranks above it: a garment's own author always has the last word. Today it holds
-the Warlord Cloak (Proving Grounds): `"autocloth": "force"`.
+## Backpack regions (Meitou)
 
-## 4. What LEAF logs (so you can debug your mod)
+A pack is stiff, but a lamp or a banner on it can move. Mark each part with a box in the pack mesh's own bind space:
 
-- Each `leaf.json` it reads: accepted or rejected, with **file, line and column** for syntax errors
-  (`line 12, column 5: trailing comma before '}'`), every warning (unknown keys, clamped numbers, ignored folders in
-  `mesh`) and every dropped item with the reason.
-- Per worn item: the precedence line above.
-- Per skeleton: each rig found (name, rows x columns or links, parenting style, anchor bone) and each rig rejected with
-  its reason (`cloth 'cape': grid has a missing cell`, `chain 'tassel': a link hangs from a link of its chain other than
-  the one before it`), plus the number of malformed `LEAF_` bone names.
-- Meshes refused by the vertex-layout check, with the missing shader input.
+```json
+{ "mesh": "my_pack.mesh", "regions": [
+  { "type": "pendulum", "box": [-3.2, 8.0, -4.5, -1.8, 11.0, -3.0] },
+  { "type": "sheet", "box": [1.0, 9.0, -6.0, 4.0, 16.0, -4.0] }
+] }
+```
 
-## 5. Limits (hard caps, so a broken file can't hurt the game)
+`box` is one corner and the opposite one: `[x0, y0, z0, x1, y1, z1]`. A `pendulum` swings as one piece, and a `sheet` waves like cloth. Up to 8
+per item.
+
+## Weapon sashes (Meitou)
+
+The rule goes on the **weapon's** mesh. How to build the sash mesh is in [rigging.md](rigging.md), section 7.
+
+```json
+{ "mesh": "my_polearm.mesh", "attach_rig": "my_polearm_sash.mesh", "hang": 0.6, "max_swing": 60, "material": "10-MyMod.mod" }
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `attach_rig` | text | | the sash mesh, a `.mesh` file name |
+| `hang` | 0 to 1 | 0.6 | 0 keeps the modelled line along the weapon, 1 hangs straight down |
+| `max_swing` | 1 to 175 | | the largest swing in degrees |
+| `stiffness` | 0 to 1 | | how strongly it returns |
+| `damping` | 0.05 to 2 | 0.12 for a cord | how fast it settles |
+| `at` | `[x, y, z]` | `[0, 0, 0]` | moves the knot, each within 50 units |
+| `material` | text | | the string id of the material record with its texture |
+| `wind` | 0 to 4 | 0 | how much the wind moves it |
+| `follow` | `"weapon"`, `"sheath"` | `"weapon"` | `"sheath"` keeps it on the scabbard when the blade is drawn |
+| `collide_body` | `true`, `false` | `true` | `false` for a small tassel that lies against the hip |
+| `radius` | 0 to 5 | 0 | how thick the sash is when it touches things |
+| `colliders` | list | | up to 16 bars it can't enter: `{ "a": [x, y, z], "b": [x, y, z], "r": 0.5 }`, in the weapon's space |
+| `auto_collider` | `true`, `false` | `false` | makes one bar from the weapon's own shape |
+| `collide_links` | `true`, `false` | on with `radius` or a collider | checks every link against the bars |
+| `keep_side` | `true`, `false` | `false` | cords only: stays on the side of the colliders it was modelled on |
+| `cap_axis` | `"hang"`, `"posed"` | `"hang"` | what `max_swing` is measured from: the hanging line or the modelled one |
+| `settle` | 0 to 2 | 0 | seconds to settle after it changes place |
+| `links` | object | | other values for some links, by bone name or the start of one |
+| `back`, `drawn` | object | | other values while the weapon is on the back, or in the hand |
+
+- A cord reads `hang`, `damping`, `wind`, `radius`, `colliders` and `keep_side`. The rest is for hanging chains.
+- `attach_rig` doesn't go with `rig_mesh`, `chains`, `use` or `"autocloth": "force"`.
+- RE_Kenshi's Workshop version doesn't know these rules and logs warnings about them. The weapon looks normal there.
+
+## Chains on a body mesh (Meitou)
+
+For tails, braids and cables that are part of a race's or creature's body. The bone names are in [rigging.md](rigging.md), section 8.
+
+```json
+{ "mesh": "my_race_body.mesh", "chains": ["Sway_Tail"], "preset": "tail", "max_swing": 60 }
+```
+
+- `mesh` is the **body** mesh. `chains` lists 1 to 8 bone-name beginnings.
+- `preset`: `tail` is heavy and slow, `cable` is light and quick. `max_swing` is 1 to 90 here. The other tuning numbers do nothing.
+- It doesn't go with `rig_mesh`, `attach`, `use` or `"autocloth": "force"`.
+
+## Which rule wins
+
+- LEAF reads every enabled mod's `leaf.json` in **load order**. The **last** mod with a rule for the item wins.
+- Inside one file, `mesh` + `item` beats `item`, and `item` beats `mesh`. After that, the first rule wins.
+- LEAF's own list ([`dist/leaf.json`](../dist/leaf.json)) is read first, so **your file always beats it**. It mostly keeps plate armour still
+  that the automatic rig would bend.
+
+For one worn item, LEAF then goes through this list and stops at the first that fits:
+
+1. `"use": "none"`: LEAF leaves it alone.
+2. `rig_mesh`: your hand rig.
+3. `"autocloth": false`: it stays still.
+4. The automatic rig, if the player has it on and the item is loose enough.
+5. Otherwise it stays still.
+
+## What the log tells you
+
+- **RE_Kenshi** (`RE_Kenshi_log.txt`, lines with `[LEAF]`): each `leaf.json` it read, with line and column for a syntax error. Unknown
+  keys and numbers out of range are warnings. A value of the wrong type drops that one item.
+- **Meitou** (`log.txt`, lines with `pza.leaf`): each `leaf.json` with its number of rules, and the reason when it drops a rule. It says nothing
+  about an unknown key, so check your spelling.
+- Messages about hand rigs are explained in [rigging.md](rigging.md), section 10.
+
+## Limits
+
+RE_Kenshi checks these. Stay inside them for both games.
 
 | What | Limit |
 |---|---|
-| leaf.json size | 256 KB |
-| nesting depth | 24 |
-| string length (keys too) | 1024 bytes |
-| entries per array / object | 1024 |
-| values per file | 32768 |
-| number literal | 40 characters, must fit a double |
-| items / credits / attachments / rig tunings / pins | 512 / 32 / 8 per item / 16 per item / 64 per list |
-| cloth grid | 14 rows x 12 columns, 8 grids per skeleton |
-| chain | 32 links, 8 chains per skeleton |
-| Kenshi | 60 bones per submesh, 3 weights per vertex |
+| File size | 256 KB |
+| Nesting | 24 levels |
+| Text length | 1024 bytes |
+| Items / credits / `rigs` / `regions` / `chains` | 512 / 32 / 16 / 8 / 8 |
+| Sash `colliders` / `links` | 16 / 64 |
+| Grids, chains, bones, weights | see [rigging.md](rigging.md) |
 
-## 6. Versioning
+## Versions
 
-`"leaf": 1` is this document. New optional keys may be added to version 1 (older LEAFs warn about them and carry on).
-A change that would make an old file mean something different gets a new version number; LEAF keeps reading version 1.
+`"leaf": 1` is this document. Version 1 can get new optional keys: an older LEAF ignores them and carries on. A change that gives an old
+file a different meaning will get a new number, and LEAF will keep reading version 1.
+
+By PZA. Part of LEAF's documentation, GPLv3 or later.

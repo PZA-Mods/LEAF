@@ -17,7 +17,6 @@ VS2010 **RTM** is enough to build. Release builds should be made with **SP1** (a
 
 > **Toolset rule.** With any toolset other than v100 the project still compiles, but `ChainRig.cpp` becomes a stub
 > that only logs "chain DISABLED": calling Kenshi's functions with a mismatched `std::string` layout would crash.
-> `tools/make_release.py` refuses a stub DLL.
 
 ## 1. Get KenshiLib (headers, libraries and Boost)
 
@@ -76,16 +75,11 @@ local builds only:
 - copy `ModConfigMenu.h` from MCM's `sdk` folder (Steam Workshop 3813761584) into `src\` (it is in `.gitignore`: never
   commit it, its licence doesn't allow redistribution here);
 - build with `/p:LEAFMcm=1`. Without the header or the property, the page is compiled out (`LEAF_WITH_MCM`).
-Release builds are made **without** it (`tools/make_release.py` checks the DLL).
+Release builds are made **without** it.
 
-## 3. Tests before a build is shipped
-- Fuzzers: `tests\fuzz\build_fuzz.bat [gridcloth|chainsim|meshfile|clothnet|...]` (run them after touching a solver,
-  parser or ini reader); mutation check `python tests\fuzz\mutate.py`.
-- Unit tests: `tests\build_test_*.bat` (auto-rig, grid cloth, leaf.json, mesh sweep, mesh writer, safety, strings,
-  vertex cloth, vertex route, wind).
-- LEAF Sandbox (offline, the real body, skeleton and animations from your install): `sandbox\build.bat`, then
-  `sandbox\out\LEAFSandbox.exe --selftest` or `--test <ini>` (see `sandbox\README.md`).
-- Vertex-layout guard (F77): `tests\layout\layout_check.exe <program file> <program> <hlsl> <meshes>`.
+## 3. Check your build in the game
+The test tools and the offline sandbox are not part of this repository. After a build, install it as in section 4, start Kenshi, put on a
+loose coat, and look in `RE_Kenshi_log.txt` for `[LEAF]` lines with warnings.
 
 Some machines set `NoDefaultCurrentDirectoryInExePath`: call batch files and executables by full path or with `.\`.
 
@@ -95,19 +89,17 @@ Some machines set `NoDefaultCurrentDirectoryInExePath`: call batch files and exe
 ├── LEAF.dll          (build\LEAF.dll)
 ├── RE_Kenshi.json    ({"Plugins": ["LEAF.dll"]})
 ├── LEAF.mod          (empty data mod, author PZA, so the launcher lists LEAF)
-├── LEAF_fonts.xml    (assets\gui)
-├── gui\              (dist\gui: the LEAF window's preview sheets)
+├── leaf.json         (dist\leaf.json: LEAF's own list of item rules)
+├── LEAF_fonts.xml    (from the Workshop download)
+├── gui\              (from the Workshop download: the LEAF window's preview pictures)
 └── lang\             (dist\lang: ru.txt, zh.txt, ja.txt; English is built in)
 ```
 **Languages:** LEAF follows Kenshi's own language (`settings.cfg`, `language=`), or `Language=auto|en|ru|zh|ja` in
 `LEAF.ini`. Russian, Chinese and Japanese show only while Kenshi itself runs in that language (Kenshi loads the fonts
-with those letters only then). The files are machine-drafted; `tests\build_test_strings.bat` checks them (loader test +
-every glyph and widget width against Kenshi's own fonts).
+with those letters only then). The files are machine-drafted, and corrections are welcome.
 
 Enable **LEAF** in the launcher, above the content mods that use it. LEAF writes `LEAF.ini` with its defaults at the
 first start. Kenshi must be fully restarted to load a new DLL.
-
-To make a release zip instead: `python tools\make_release.py --dry-run`, then without `--dry-run`.
 
 ## 5. Troubleshooting
 

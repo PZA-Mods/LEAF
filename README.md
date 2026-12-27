@@ -1,31 +1,73 @@
-# LEAF – Loose Ends Attachment Framework
+# LEAF: Loose Ends Attachment Framework
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/V1V52D7I3O)
 
-An RE_Kenshi plugin that gives **dangling things real motion**: prayer beads, pendants,
-necklaces and tassels, with capes and cloaks coming next. Pieces swing as characters move.
-They collide with the legs and the ground, react to the game's wind, and respect pause and
-game speed.
+| | |
+|---|---|
+| **Version** | 1.0.0-beta.8.2 for RE_Kenshi, December 2026 |
+| **Needs** | RE_Kenshi 0.3.5 or newer |
+| **Download** | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3846717847), one download for RE_Kenshi and Meitou |
+| **On Meitou** | [PZA-Mods/LEAFMeitou](https://github.com/PZA-Mods/LEAFMeitou) |
 
-LEAF runs its **own lightweight physics solver** on the game's main thread. It never touches
-Kenshi's PhysX scene, so it cannot cause physics-engine crashes, and it works on **armour items**
-(so stats are kept).
+LEAF makes the loose ends of Kenshi move. Coats, capes, cloaks and ponchos swing and drape as cloth, backpacks sway, and tassels, rags and
+the tails of headbands flutter in the game's own wind. It works on ordinary items, with nothing to set up, and it changes no item stats.
 
-## For players
-1. Install **RE_Kenshi**. (KenshiLib ships with it.)
-2. Enable the **LEAF** mod, plus any mod that uses it.
-3. Settings live in `LEAF.ini` next to `LEAF.dll`: settle speed, wind strength, weight, leg/ground collision.
-   - Press **Shift+O** in game to open the **LEAF window**: an animated Beep previews the motion, with buttons for Liveliness (Calm to Dramatic), Wind (Off to High) and the on/off switches. It re-reads `LEAF.ini` when it opens, and every change is written to `LEAF.ini` and applies live.
-   - Test hotkey: **Shift+N** turns cloth copies on/off and writes `LEAF.ini`. (The copy method is fixed at 1 since 1.0.0-beta.5: no Shift+U, no window button; `ClothCopyMethod` is set back to 1.) Change the keys with `HotkeyReload` (the window, default O), `HotkeyClothCopy` (a letter, or `0` to disable) and `HotkeyModifier` (default `Shift`; e.g. `Ctrl+Shift` for the old keys). Ctrl alone is avoided: it is Kenshi's camera rotate and Direct Control's camera key. The hotkeys are ignored while you type in a Kenshi text box, so capital letters in names don't trigger them. The window scales with the screen (4K uses a sharper 4x preview); `HotkeyMessages=0` turns off the in-game message.
-   - `Liveliness=1..5` sets damping, wind and weight together (3 = Normal); `Liveliness=0` uses the raw `SwingDampingPct` / `WindPct` / `WeightPct` values. `Wind=0..3` (Off, Low, Normal, High) scales the wind.
+It uses its own small physics solver and stays out of Kenshi's PhysX scene.
 
-## For modders (planned: config files)
-Ship a `leaf.json` in your mod folder that declares which item gets which attachment:
-bone, hang point, piece meshes, length, drag and colliders. LEAF picks it up automatically.
-The format will be documented here once it is finalised.
+## Hotkeys
+
+| Key | What it does |
+|---|---|
+| **Shift+O** | opens or closes the LEAF window |
+| **Shift+N** | switches the automatic cloth on or off |
+| **F7** | Kenshi's "hide interface" hides the LEAF window too |
+
+Nothing fires while you type in a text box. To change the keys, use `HotkeyReload`, `HotkeyClothCopy` and `HotkeyModifier` in `LEAF.ini`.
+
+## Install
+
+1. Install RE_Kenshi 0.3.5 or newer.
+2. Subscribe on the Workshop and tick **LEAF** in the mod list.
+3. Start Kenshi through RE_Kenshi. `RE_Kenshi_log.txt` then shows lines with `[LEAF]`.
+
+## The window
+
+- **Main:** Liveliness (Calm to Dramatic), Wind (Off to High), Storm wind.
+- **Coats:** the automatic cloth on or off, and three feels. Heavy and medium armour and metal plate stay still, but their cords, rags
+  and straps swing.
+- **Packs:** backpacks swing and bounce as one piece, three feels.
+- **Cape:** feels and tuning for capes made for LEAF.
+- **?:** help.
+
+Your choices are saved in `LEAF.ini`, next to `LEAF.dll`.
+
+## For mod makers
+
+LEAF is a framework you can build on. Put a `leaf.json` in your mod to steer the automatic cloth, or rig a cape by hand.
+
+| Guide | What's in it |
+|---|---|
+| [Start here](docs/modders.md) | which route fits your item, and the smallest `leaf.json` |
+| **[Rigging conventions](docs/rigging.md)** | the two meshes, bone names, parenting, weights, and what to do when nothing moves |
+| [The `leaf.json` spec](docs/modder-spec.md) | every key, its limits, and which game reads it |
+| [Asset rubric](docs/asset-rubric.md) | building a garment that the automatic cloth rigs well |
+| [Example cape](examples/leaf-example-cape/README.md) | a template for a hand-rigged cape |
+
+The same `leaf.json` works in both games. LEAF for RE_Kenshi doesn't move weapon sashes or tails yet. The
+[spec](docs/modder-spec.md) lists what works where.
+
+## What's planned
+
+- **LEAF 1.0:** this beta, polished from your reports, with a fixed `leaf.json` version 1.
+- **leaf_check:** a tool that checks your mod folder and shows how LEAF will treat each item.
+
+## Reporting a bug
+
+Open an issue, or write on the Workshop page. Say which garment it was, on whom (race, male or female) and what it did. A short clip and
+`RE_Kenshi_log.txt` from that session help most. Copy the log before you start the game again, because every start overwrites it.
 
 ## Mesh and skeleton writers (`src/MeshWriter.h`, `src/SkeletonWriter.h`)
-Header-only C++03 (builds with v100), no Ogre or Kenshi dependency. They write the same binary formats Kenshi's own
+For programmers. Header-only C++03 (builds with v100), no Ogre or Kenshi dependency. They write the same binary formats Kenshi's own
 files use: `.mesh` as `[MeshSerializer_v1.100]`, `.skeleton` as `[Serializer_v1.80]` (or `v1.10`). Built for the
 auto-cloth rig cache, and usable for anything generated: capes, flags, auto-cloth rigs.
 
@@ -50,25 +92,14 @@ leaf::WriteSkeletonFile(k, "cache/leaf_cape.skeleton", err);
 - **Read, edit, write:** `MeshOutFromFile` / `SkeletonOutFromFile` load any Kenshi mesh (v1.100, v1.8, v1.41) or skeleton
   into the same structs, every vertex element, LOD and edge-list chunk included. Clear `lodChunk` / `tailChunks` after
   changing a mesh's triangles (they index the old vertices). Helpers: `LimitBoneWeights`, `ComputeMeshBounds`, `PackColourARGB`.
-- **Tests:** `tests\build_test_meshwriter.bat` (every vanilla mesh and skeleton rewritten byte for byte; generated capes
-  byte-identical to OgreXMLConverter 1.10's output; refusals), `tests\fuzz\build_fuzz.bat meshwriter`, and
-  `tests\render\render_meshload.cpp` (Kenshi's own Ogre loads, skins and draws a written mesh + skeleton).
 - Format notes and what the tests found: the comments at the top of `src/MeshWriter.h` and `src/SkeletonWriter.h`.
 
 ## Building
-- **Toolchain:** Visual Studio 2022 with the **VS2010 (v100) x64 toolset**. Release | x64 only.
-  - v100 is required because Kenshi uses the VS2010 `std::string` layout.
-  - Keep **Whole Program Optimization** ON (`/GL` + `/LTCG`), which KenshiLib's `GetRealAddress` needs.
-- **MCM page (off by default):** ModConfigMenu rewrote `LEAF.ini` from its own saved values at every launch, undoing edits, so the page is no longer built. To build it anyway, copy `ModConfigMenu.h` from ModConfigMenu's `sdk` folder (Steam Workshop 3813761584) into `src/` and add `/p:LEAFMcm=1` to the MSBuild command.
-- **Dependencies:** `KenshiLib_Examples_deps` (git clone with LFS, then run `Setup.bat`). See `BUILD.md`.
 
-## Status
-| Milestone | State |
-|---|---|
-| Detect wearers of a given item | done |
-| Bead chain with leg collision, wind, ground | written; first in-game test pending |
-| `LEAF.ini` + reload/test hotkeys (MCM page off by default) | written; hotkeys untested in game |
-| Per-mod `leaf.json` configs | planned |
-| Cloth grids for capes and cloaks | planned |
+See [BUILD.md](BUILD.md). In short: Visual Studio 2022 with the VS2010 (v100) x64 compilers, Release x64 only, and
+`KenshiLib_Examples_deps` next to this folder.
 
-Licence: GPLv3 or later. Author: PZA.
+## Licence
+
+GPLv3 or later (`LICENSE`), with an attribution term (`LICENSE-ADDITIONAL-TERMS.md`). By PZA. An unofficial fan-made mod, not affiliated
+with Lo-Fi Games.

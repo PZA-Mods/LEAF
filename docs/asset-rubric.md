@@ -2,8 +2,7 @@
 
 How to build a garment, from Meshy or anywhere else, so LEAF's auto-cloth rigs it well in Kenshi and Meitou. LEAF reads the mesh's
 shape and its body weights at run time and picks what swings, so most of the result is decided when the asset is made.
-The same rubric as a printable page: [LEAF-Asset-Rubric.pdf](LEAF-Asset-Rubric.pdf). The file format reference (Rig Convention and
-`leaf.json`): [modder-spec.md](modder-spec.md).
+Rigging by hand instead: [rigging.md](rigging.md). Every `leaf.json` key: [modder-spec.md](modder-spec.md).
 
 ## The scorecard
 
@@ -18,7 +17,7 @@ and we'll run it through the auto-cloth sweep, which reports exactly what moves.
 | M4 (must) | Fitted on Kenshi's body in its bind pose | male and female mesh, each on its body | Meshy's pose, or one mesh for both |
 | M5 (must) | Scale and facing | about 10 units per metre, front toward +Z | metres, or turned |
 | S1 | Hanging cloth stands off the legs | a clear gap from hip down to hem | hugs the thighs like leggings |
-| S2 | Hangs below the pelvis | the moving part starts at the hips or lower | loose only around the shoulders |
+| S2 | Hangs below the pelvis | the moving part starts at the hips or lower | loose only around the shoulders (then use `"cloak": true`) |
 | S3 | Splits between panels | open front or side slits, 15° or wider | one closed tube |
 | S4 | Fringe, tassels, cords as separate pieces | each strip its own mesh island | welded into the garment |
 | S5 | Strip proportions | 6 cm or longer, 2.5× as long as it is wide, hanging down | stubby, or lying flat |
@@ -26,7 +25,7 @@ and we'll run it through the auto-cloth sweep, which reports exactly what moves.
 | S7 | Stiff parts kept apart from swinging parts | fur mantle, pauldrons, plates as their own pieces, ending above the skirt | mantle and skirt fused into one shell |
 | B1 | Vertex count | under 15,000 | over 50,000 |
 | B2 | Body bones used | under 20, leaving room for cloth bones | over 40 |
-| B3 | Item record fits the shape | clothing or light class, cloth or leather, body / belt / back slot | heavy or plate class on a cloak |
+| B3 | Item record fits the shape | clothing or light class, cloth or leather, body / belt / back slot | medium, heavy or plate class on a cloak |
 
 ## Must: what Kenshi and LEAF need to load it at all
 
@@ -65,6 +64,11 @@ swing like pendulums. Everything else keeps its body weights exactly.
   cloth starts to hang. Mostly rigid items (85% or more on one bone, such as bags) keep only their strips moving, on purpose.
 - **Tight where it should be tight.** Sleeves, boots and fitted bodices stay on their body weights. A full bodysuit is detected and
   kept still.
+- **At least 10 % loose.** An item moves when 10 % or more of its vertices stand away from the body. For one that is just under,
+  use `"autocloth": "force"`.
+
+**If the cloth comes loose in the wrong place,** `leaf.json` can tell LEAF where it is attached: `"pin"` (`"auto"`, `"top"` or
+`"rigid"`), and `"wrap": true` for a closed skirt or poncho ([modder-spec.md](modder-spec.md), "Automatic cloth").
 
 ## Budget: cost per wearer
 
@@ -77,7 +81,7 @@ swing like pendulums. Everything else keeps its body weights exactly.
 LEAF's budget is 2 ms per frame for every character on screen together. Aim for under 15,000 vertices per garment; decimate or
 remesh generator output to a target count before skinning.
 
-**The item record:** LEAF keeps heavy, medium and plate armour still. Give a cloak clothing or light class and a cloth or leather
+**The item record:** LEAF keeps heavy, medium and plate armour still, except its cords, rags and straps. Give a cloak clothing or light class and a cloth or leather
 material, on the body, belt, back or neck slot. If a heavy item really should move, whitelist it in your `leaf.json` with
 `"autocloth": "force"`, and pick how it moves with `"feel"`. A long cloak that tears at the waist can drape as one sheet with
 `"cloak": true` ([modder-spec.md](modder-spec.md), Item rules).
@@ -105,14 +109,14 @@ material, on the body, belt, back or neck slot. If a heavy item really should mo
 - **Never ship Kenshi's own files.** Kenshi's body meshes and skeletons are for fitting and skinning in Blender only. Your mod links
   to the game's skeleton by name; it never includes the game's files.
 - **Your inputs.** Reference images or concepts you give a generator should be your own or licensed for this use.
-- **Credits.** List everyone whose work is in the item in your `leaf.json` `"credits"`; LEAF shows them in its window.
+- **Credits.** List everyone whose work is in the item in your `leaf.json` `"credits"`.
 
-## Not yet: where LEAF is weak today
+## Where the automatic rig is weak
 
-- **Capes that hang from the shoulders.** Auto-cloth frees only what hangs below the pelvis, so shoulder capes come out quiet. For
-  one of these, a hand rig with Rig Convention bones (`LEAF_cloth_<name>_r<row>_c<col>`, see
-  [the example cape](../examples/leaf-example-cape/README.md)) or `"cloak": true` is the sure route today.
-- **Long robes between the legs.** A skirt rule for robes is planned; until then leg-hugging robes barely move (score S1 honestly).
+- **Capes that hang from the shoulders.** Without help, LEAF frees only what hangs below the pelvis, so a shoulder cape stays quiet. Use
+  `"autocloth": "force", "cloak": true`, or a hand rig ([rigging.md](rigging.md)).
+- **Long robes between the legs.** Cloth that hugs the legs barely moves. Score S1 honestly.
+- **Layered capes, wings and ponchos** that must hang exactly one way: these are worth a hand rig.
 - **Other races.** The rules are tuned on Kenshi's human male and female bodies.
 
 By PZA. Part of LEAF's documentation, GPLv3 or later. Numbers from LEAF's auto-rig and the auto-cloth sweep of 311 garments

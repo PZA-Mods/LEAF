@@ -1,63 +1,71 @@
-# LEAF example cape (content mod template)
+# LEAF example cape
 
-A template for a Kenshi content mod that uses LEAF. It holds only `leaf.json` and this README: **no game files and
-no binary assets**. You build the mesh yourself, as below. Spec: [`docs/modder-spec.md`](../../docs/modder-spec.md).
+A template for a Kenshi mod with a hand-rigged cape, for RE_Kenshi and Meitou. It holds only `leaf.json` and this page. There are no
+meshes in it: you make those, as below. The full rules are in [rigging.md](../../docs/rigging.md).
 
-## What the finished mod folder looks like
+## The finished mod folder
 
 ```
 Kenshi\mods\LEAF Example Cape\
-  LEAF Example Cape.mod        <- made in the FCS: the cape item (armour, a back / cape slot), pointing at the meshes
-  leaf.json                    <- this folder's file
-  leaf_example_cape.mesh       <- male mesh, skeleton with LEAF_cloth_cape_r<row>_c<col> bones
-  leaf_example_cape_f.mesh     <- female mesh, same bones
-  leaf_example_cape.skeleton
-  (textures: your own .dds files)
+  LEAF Example Cape.mod           made in the FCS: the cape item, pointing at the two WORN meshes
+  leaf.json                       this folder's file
+  leaf_example_cape_worn_m.mesh   what Kenshi draws: body bones only
+  leaf_example_cape_worn_f.mesh
+  leaf_example_cape_m.mesh        what LEAF draws: with the LEAF_cloth_cape bones
+  leaf_example_cape_m.skeleton
+  leaf_example_cape_f.mesh
+  leaf_example_cape_f.skeleton
+  (your own .dds textures)
 ```
 
-LEAF must be installed and enabled; your mod should list LEAF as a dependency on its Workshop page. Without LEAF the
-cape still shows: it just hangs rigid, as rigged.
+**Why two meshes?** Kenshi makes every worn mesh share the body's skeleton. Extra bones on a worn mesh draw scrambled, so they go on a second
+mesh, and LEAF draws that one instead.
 
-## Building the cape in Blender with Kenshi IO
+## Building it in Blender
 
-You need Blender and the Kenshi IO add-on (Kenshi_IO_Continued). Use its **OgreXMLConverter 1.10** for export.
+You need Blender and the Kenshi IO add-on (Kenshi_IO_Continued), with its **OgreXMLConverter 1.10** for the export.
 
-1. **Start from a vanilla body.** Import a body and its skeleton from your own Kenshi install (`data\character\`, e.g.
-   the human male body mesh and its `.skeleton`). Don't ship those files; they are only your reference.
-2. **Model the cape** around the body: a sheet hanging from the shoulders, in model space (+Z = the wearer's front,
-   about 10 units per metre).
-3. **Add the cloth bones** to the armature, a grid over the cape:
-   - name them `LEAF_cloth_cape_r<row>_c<col>`: `LEAF_cloth_cape_r0_c0` ... `LEAF_cloth_cape_r6_c5` for 7 rows x 6
-     columns; row 0 along the shoulders (pinned), the last row at the hem;
-   - parent row 0 to a body bone (e.g. the upper spine), and each lower bone either to the bone directly above it
-     (a "chained" column, what Blender's extrude gives you) or to the same body bone ("flat"). Both work; don't parent
-     a bone to a neighbour in the same row or to a bone below it;
-   - optionally add `LEAF_cloth_cape_root` between the body bone and row 0.
-4. **Weight the cape** to the cloth bones (automatic weights are a good start), at most **3 bones per vertex**. Keep
-   the shoulder edge weighted to row 0 and the body bone so it follows the body.
-5. **Count bones**: Kenshi draws at most **60 bones per submesh**. 42 cloth bones + the body bones the cape uses must
-   stay under 60.
-6. **Export** with Kenshi IO: tangents ON, binormals ON (Kenshi's skin shader needs both), 1.10 converter. Export the
-   female body version the same way (`_f`).
-7. Make the item in the FCS, point it at the two meshes, save the `.mod`, and put everything in one mod folder.
+**The rig mesh**
+
+1. **Import a body** and its skeleton from your own Kenshi install (`data\character\`). It is only your reference. Don't ship it.
+2. **Model the cape** around it: a sheet from the shoulders, with +Z as the wearer's front and 10 units per metre.
+3. **Add the cloth bones** to the body's armature, 7 rows by 6 columns:
+   - `LEAF_cloth_cape_r0_c0` to `LEAF_cloth_cape_r6_c5`. Row 0 runs along the shoulders, row 6 along the hem.
+   - Parent row 0 to `Bip01 Spine2`, and each lower bone to the one above it.
+   - Keep all the bones behind the body, so LEAF treats it as a back cape.
+   - Leave the body bones exactly where they are.
+4. **Weight it**, with at most 3 bones per vertex. The collar goes to the body bone, the strip below it is shared between the body bone and
+   row 0, and the rest goes to the cloth bones only.
+5. **Count the bones:** 42 cloth bones plus the body bones it uses must stay at 60 or fewer per submesh.
+6. **Export** with tangents and binormals on. This gives you the `.mesh` and its `.skeleton`.
+
+**The worn mesh**
+
+7. **Copy the rig mesh.** Move every cloth bone's weights to `Bip01 Spine2`, then delete the cloth bones.
+8. **Export it linked to Kenshi's own `male_skeleton.skeleton`**, by name.
+
+**The rest**
+
+9. Do the same on the female body, with `female_skeleton.skeleton`.
+10. Make the item in the FCS with the two **worn** meshes, and save the `.mod`.
 
 ## Testing
 
-- Start Kenshi, equip the cape, then read `Kenshi\RE_Kenshi_log.txt` (lines starting `[LEAF]`):
-  - your `leaf.json` was read, with any warnings (fix every one: a warning usually means a typo);
-  - `rig source for '<item>' (leaf_example_cape.mesh): Rig Convention bones - ...`;
-  - the grid found (`cape`, 7 x 6) or the reason it was rejected.
-- Nothing moves? Check the bone names first (one typo rejects the whole grid; the log says which), then the 60-bone
-  limit, then the vertex layout.
+Start the game, put the cape on and read the log.
 
-## The other entries in leaf.json
+- **RE_Kenshi** (`RE_Kenshi_log.txt`): look for `new cloth wearer`, with your worn mesh and your rig mesh in the same line.
+- **Meitou** (`log.txt`, lines with `pza.leaf`): look for `hand-rig cape up`.
 
-- `leaf_example_belt.mesh`: a belt with a bead tassel that LEAF builds itself on `Bip01 Pelvis` (no extra bones).
-- `leaf_example_vest.mesh`: a tight vest opted out of auto-cloth.
+If you see neither, go through "When it doesn't move" in [rigging.md](../../docs/rigging.md).
+
+## The other two lines in `leaf.json`
+
+- `leaf_example_cloak.mesh`: a cloak without a hand rig, that LEAF rigs by itself.
+- `leaf_example_vest.mesh`: a tight vest that LEAF leaves alone.
+
+Delete the lines you don't need.
 
 ## Licence
 
-This template (this README and `leaf.json`) is released under **CC0 1.0** (public domain dedication,
-https://creativecommons.org/publicdomain/zero/1.0/): copy it into your mod and change it freely, no notice needed.
-A credit to PZA's LEAF is welcome but not required. LEAF itself stays GPLv3 or later. Your own meshes and textures
-are yours to licence as you like.
+This template (this page and `leaf.json`) is **CC0 1.0** (https://creativecommons.org/publicdomain/zero/1.0/): copy it into your mod and
+change it freely, no notice needed. LEAF itself is GPLv3 or later. Your meshes and textures are yours to license as you like.
