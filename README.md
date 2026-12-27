@@ -19,7 +19,7 @@ It uses its own small physics solver and stays out of Kenshi's PhysX scene.
 | Key | What it does |
 |---|---|
 | **Shift+O** | opens or closes the LEAF window |
-| **Shift+N** | switches the automatic cloth on or off |
+| **Shift+N** | switches automatic cloth, swaying packs and headband tails on or off |
 | **F7** | Kenshi's "hide interface" hides the LEAF window too |
 
 Nothing fires while you type in a text box. To change the keys, use `HotkeyReload`, `HotkeyClothCopy` and `HotkeyModifier` in `LEAF.ini`.
@@ -75,7 +75,7 @@ auto-cloth rig cache, and usable for anything generated: capes, flags, auto-clot
 leaf::MeshOut m; m.skeleton = "leaf_cape.skeleton";
 leaf::MeshOutSub s; s.material = "LEAF/Cape";
 s.geo.positions = ...; s.geo.normals = ...; s.geo.uvs.push_back(uv);   // + colours, more uv sets, raw elements
-s.indices = ...; s.weights = ...;                                       // max 4 weights per vertex
+s.indices = ...; s.weights = ...;                                       // max 4 weights per vertex (Kenshi draws 3)
 leaf::ComputeTangentFrame(s.geo, s.indices);   // tangents AND binormals: Kenshi's skin shader needs both (F77)
 m.subs.push_back(s);
 std::string err; leaf::WriteMeshFile(m, "cache/leaf_cape.mesh", err);  // or WriteMeshToBuffer(m, bytes, err)

@@ -1,0 +1,788 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "leaf.json version 1",
+ "description": "The keys that do something in LEAF 1.0.0-beta.8.2 (RE_Kenshi) or LEAF on Meitou 0.6.25. By PZA, GPLv3 or later. Keys that start with an underscore are comments. The words are explained in modder-spec.md.",
+ "type": "object",
+ "properties": {
+  "leaf": {
+   "const": 1
+  },
+  "mod": {
+   "type": "string"
+  },
+  "credits": {
+   "type": "array",
+   "maxItems": 32,
+   "items": {
+    "anyOf": [
+     {
+      "type": "string",
+      "minLength": 1
+     },
+     {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "role": {
+        "type": "string"
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ]
+     }
+    ]
+   }
+  },
+  "items": {
+   "type": "array",
+   "maxItems": 512,
+   "items": {
+    "type": "object",
+    "properties": {
+     "mesh": {
+      "type": "string",
+      "pattern": "^[^/\\\\]+\\.[mM][eE][sS][hH]$",
+      "description": "The worn mesh, the body mesh for \"chains\", or the weapon mesh for \"attach_rig\". File name only."
+     },
+     "item": {
+      "type": "string",
+      "minLength": 1,
+      "description": "String id. Meitou only: on RE_Kenshi a rule with \"item\" never matches."
+     },
+     "rig_mesh": {
+      "type": "string",
+      "pattern": "^[^/\\\\]+\\.[mM][eE][sS][hH]$",
+      "description": "The hand rig drawn instead of \"mesh\"."
+     },
+     "autocloth": {
+      "enum": [
+       true,
+       false,
+       "force"
+      ]
+     },
+     "feel": {
+      "enum": [
+       "cloth",
+       "light",
+       "medium",
+       "heavy"
+      ]
+     },
+     "cloak": {
+      "type": "boolean",
+      "description": "Automatic rig only. Not together with \"pin\"."
+     },
+     "pin": {
+      "enum": [
+       "auto",
+       "top",
+       "rigid"
+      ],
+      "description": "Automatic rig only. Not together with \"cloak\"."
+     },
+     "wrap": {
+      "type": "boolean"
+     },
+     "use": {
+      "enum": [
+       "none",
+       "autocloth",
+       "bones",
+       "attach",
+       "default"
+      ]
+     },
+     "stiffness": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Hand rigs and weapon sashes."
+     },
+     "looseness": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Hand rigs. No effect with the default cape solver on Meitou."
+     },
+     "wind_drag": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4
+     },
+     "max_swing": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 180,
+      "description": "Degrees. Hand rigs: only below 45 matters at first, and no effect with the default cape solver on Meitou. Weapon sashes: 1 to 175. Body chains: 1 to 90."
+     },
+     "gravity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4
+     },
+     "rigs": {
+      "type": "object",
+      "maxProperties": 16,
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": {
+       "type": "object",
+       "properties": {
+        "stiffness": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1,
+         "description": "Hand rigs and weapon sashes."
+        },
+        "looseness": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1,
+         "description": "Hand rigs. No effect with the default cape solver on Meitou."
+        },
+        "wind_drag": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 4
+        },
+        "max_swing": {
+         "type": "number",
+         "minimum": 1,
+         "maximum": 180,
+         "description": "Degrees. Hand rigs: only below 45 matters at first, and no effect with the default cape solver on Meitou. Weapon sashes: 1 to 175. Body chains: 1 to 90."
+        },
+        "gravity": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 4
+        }
+       },
+       "patternProperties": {
+        "^_": {}
+       },
+       "additionalProperties": false
+      }
+     },
+     "spread": {
+      "type": "object",
+      "properties": {
+       "rigs": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        },
+        "description": "Grid name to direction: +x the wearer's left, +y up, +z the front."
+       },
+       "from_speed": {
+        "type": "number"
+       },
+       "full_speed": {
+        "type": "number"
+       },
+       "ease": {
+        "type": "number"
+       },
+       "hold": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false,
+      "required": [
+       "rigs"
+      ]
+     },
+     "flight": {
+      "type": "object",
+      "properties": {
+       "ease": {
+        "type": "number"
+       },
+       "hover": {
+        "type": "object",
+        "properties": {
+         "flap_hz": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6
+         },
+         "flap_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45
+         }
+        },
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": false
+       },
+       "cruise": {
+        "type": "object",
+        "properties": {
+         "flap_hz": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6
+         },
+         "flap_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45
+         },
+         "fade_from": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+         },
+         "fade_to": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+         },
+         "rigs": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "minItems": 3,
+           "maxItems": 3
+          },
+          "description": "Grid name to direction: +x the wearer's left, +y up, +z the front."
+         }
+        },
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": false
+       },
+       "dive": {
+        "type": "object",
+        "properties": {
+         "rigs": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "minItems": 3,
+           "maxItems": 3
+          },
+          "description": "Grid name to direction: +x the wearer's left, +y up, +z the front."
+         }
+        },
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": false
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false,
+      "description": "Meitou only. Needs \"spread\"."
+     },
+     "trail": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Meitou only."
+     },
+     "air": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 20,
+      "description": "Meitou only."
+     },
+     "regions": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Meitou only.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "enum": [
+          "pendulum",
+          "sheet"
+         ]
+        },
+        "box": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 6,
+         "maxItems": 6
+        }
+       },
+       "patternProperties": {
+        "^_": {}
+       },
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "box"
+       ]
+      }
+     },
+     "chains": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "Meitou only. Bone-name beginnings that start with Sway_."
+     },
+     "preset": {
+      "enum": [
+       "tail",
+       "cable"
+      ],
+      "description": "Only with \"chains\"."
+     },
+     "attach_rig": {
+      "type": "string",
+      "pattern": "^[^/\\\\]+\\.[mM][eE][sS][hH]$",
+      "description": "Meitou only. The sash mesh for a weapon."
+     },
+     "hang": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "damping": {
+      "type": "number",
+      "minimum": 0.05,
+      "maximum": 2
+     },
+     "cap_axis": {
+      "enum": [
+       "hang",
+       "posed"
+      ]
+     },
+     "wind": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4
+     },
+     "at": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+     },
+     "material": {
+      "type": "string",
+      "minLength": 1
+     },
+     "follow": {
+      "enum": [
+       "weapon",
+       "sheath"
+      ]
+     },
+     "collide_body": {
+      "type": "boolean"
+     },
+     "radius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5
+     },
+     "colliders": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+       "type": "object",
+       "properties": {
+        "a": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        },
+        "b": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        },
+        "r": {
+         "type": "number"
+        }
+       },
+       "patternProperties": {
+        "^_": {}
+       },
+       "additionalProperties": false,
+       "required": [
+        "a",
+        "b",
+        "r"
+       ]
+      }
+     },
+     "auto_collider": {
+      "type": "boolean"
+     },
+     "collide_links": {
+      "type": "boolean"
+     },
+     "keep_side": {
+      "type": "boolean"
+     },
+     "settle": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 2
+     },
+     "links": {
+      "type": "object",
+      "maxProperties": 64,
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": {
+       "type": "object",
+       "properties": {
+        "hang": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1
+        },
+        "max_swing": {
+         "type": "number",
+         "minimum": 1,
+         "maximum": 175
+        },
+        "stiffness": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1
+        },
+        "damping": {
+         "type": "number",
+         "minimum": 0.05,
+         "maximum": 2
+        },
+        "cap_axis": {
+         "enum": [
+          "hang",
+          "posed"
+         ]
+        },
+        "wind": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 4
+        },
+        "radius": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 5
+        }
+       },
+       "patternProperties": {
+        "^_": {}
+       },
+       "additionalProperties": false
+      }
+     },
+     "back": {
+      "type": "object",
+      "properties": {
+       "hang": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "max_swing": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 175
+       },
+       "stiffness": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "damping": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 2
+       },
+       "cap_axis": {
+        "enum": [
+         "hang",
+         "posed"
+        ]
+       },
+       "wind": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 4
+       },
+       "links": {
+        "type": "object",
+        "maxProperties": 64,
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": {
+         "type": "object",
+         "properties": {
+          "hang": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 1
+          },
+          "max_swing": {
+           "type": "number",
+           "minimum": 1,
+           "maximum": 175
+          },
+          "stiffness": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 1
+          },
+          "damping": {
+           "type": "number",
+           "minimum": 0.05,
+           "maximum": 2
+          },
+          "cap_axis": {
+           "enum": [
+            "hang",
+            "posed"
+           ]
+          },
+          "wind": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 4
+          },
+          "radius": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 5
+          }
+         },
+         "patternProperties": {
+          "^_": {}
+         },
+         "additionalProperties": false
+        }
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false
+     },
+     "drawn": {
+      "type": "object",
+      "properties": {
+       "hang": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "max_swing": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 175
+       },
+       "stiffness": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "damping": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 2
+       },
+       "cap_axis": {
+        "enum": [
+         "hang",
+         "posed"
+        ]
+       },
+       "wind": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 4
+       },
+       "links": {
+        "type": "object",
+        "maxProperties": 64,
+        "patternProperties": {
+         "^_": {}
+        },
+        "additionalProperties": {
+         "type": "object",
+         "properties": {
+          "hang": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 1
+          },
+          "max_swing": {
+           "type": "number",
+           "minimum": 1,
+           "maximum": 175
+          },
+          "stiffness": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 1
+          },
+          "damping": {
+           "type": "number",
+           "minimum": 0.05,
+           "maximum": 2
+          },
+          "cap_axis": {
+           "enum": [
+            "hang",
+            "posed"
+           ]
+          },
+          "wind": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 4
+          },
+          "radius": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 5
+          }
+         },
+         "patternProperties": {
+          "^_": {}
+         },
+         "additionalProperties": false
+        }
+       }
+      },
+      "patternProperties": {
+       "^_": {}
+      },
+      "additionalProperties": false
+     }
+    },
+    "patternProperties": {
+     "^_": {}
+    },
+    "additionalProperties": false,
+    "anyOf": [
+     {
+      "required": [
+       "mesh"
+      ]
+     },
+     {
+      "required": [
+       "item"
+      ]
+     }
+    ],
+    "allOf": [
+     {
+      "not": {
+       "required": [
+        "cloak",
+        "pin"
+       ]
+      }
+     },
+     {
+      "not": {
+       "required": [
+        "attach_rig",
+        "rig_mesh"
+       ]
+      }
+     },
+     {
+      "not": {
+       "required": [
+        "attach_rig",
+        "chains"
+       ]
+      }
+     },
+     {
+      "not": {
+       "required": [
+        "attach_rig",
+        "use"
+       ]
+      }
+     },
+     {
+      "not": {
+       "required": [
+        "chains",
+        "rig_mesh"
+       ]
+      }
+     },
+     {
+      "not": {
+       "required": [
+        "chains",
+        "use"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ },
+ "additionalProperties": false,
+ "required": [
+  "leaf"
+ ]
+}

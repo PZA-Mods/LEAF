@@ -13,10 +13,10 @@ and we'll run it through the auto-cloth sweep, which reports exactly what moves.
 |---|---|---|---|
 | M1 (must) | Skinned to Kenshi's body skeleton only | weights only on male_skeleton / female_skeleton bones | unweighted, or Meshy's own rig |
 | M2 (must) | 3 weights per vertex, 60 bones per submesh | within both | 4+ weights, or over 60 bones |
-| M3 (must) | Tangents and binormals exported | both in the .mesh | missing (LEAF refuses; Kenshi may not draw it) |
+| M3 (must) | Tangents and binormals exported | both in the .mesh | missing (Kenshi may not draw it) |
 | M4 (must) | Fitted on Kenshi's body in its bind pose | male and female mesh, each on its body | Meshy's pose, or one mesh for both |
 | M5 (must) | Scale and facing | about 10 units per metre, front toward +Z | metres, or turned |
-| S1 | Hanging cloth stands off the legs | a clear gap from hip down to hem | hugs the thighs like leggings |
+| S1 | Hanging cloth stands off the legs | a clear gap from hip down to hem | hugs the thighs like leggings, under 9 cm away |
 | S2 | Hangs below the pelvis | the moving part starts at the hips or lower | loose only around the shoulders (then use `"cloak": true`) |
 | S3 | Splits between panels | open front or side slits, 15° or wider | one closed tube |
 | S4 | Fringe, tassels, cords as separate pieces | each strip its own mesh island | welded into the garment |
@@ -37,34 +37,38 @@ and we'll run it through the auto-cloth sweep, which reports exactly what moves.
   cloth bones inside that same 60, so a garment that already uses 40 body bones leaves little room for motion. A garment whose own
   weights use more than 60 bones is refused.
 - **Tangents and binormals.** Export with both, like the vanilla meshes (Kenshi IO: export_tangents, export_binormals). Without
-  binormals a mesh draws in some sessions and not others; LEAF refuses it and logs why. No shared geometry either: one vertex
-  buffer per submesh.
+  binormals a mesh draws in some sessions and not others. On RE_Kenshi, LEAF works out missing ones for its automatic rig, but refuses a
+  `rig_mesh` without them. LEAF on Meitou doesn't check. No shared geometry either: one vertex buffer per submesh.
 - **Kenshi's bind pose, both bodies.** Fit the garment on Kenshi's male and female bodies in their bind pose, and export one mesh
   for each. Model space, about 10 units per metre, front toward +Z. A garment generated in another pose has to be posed onto
   Kenshi's body before skinning.
 
 ## Shape: what decides what swings
 
-Auto-cloth frees vertices that sit away from the body, below the pelvis, and outside the sleeves and feet. It groups them into
+Auto-cloth frees vertices that sit away from the body, below the pelvis, and outside the sleeves and feet. A long cape that hangs off the
+back as its own piece is freed from near its top. It groups them into
 panels around the body and gives each panel a grid of cloth bones, pinned at its top. Long thin separate pieces become chains that
 swing like pendulums. Everything else keeps its body weights exactly.
 
 - **Leave air between cloth and legs.** Looseness is measured as distance from the body. Robes and dresses that hug the legs are
   found mostly tight and barely move (a monk robe came out under 3% loose). Flare the hem away from the thighs.
 - **Panels, with gaps between them.** Loose cloth is cut into panels wherever there is a gap of 15° or more around the body, and no
-  panel spans more than 150°. An open-front coat or a skirt with side slits splits cleanly; a closed tube gets split wherever the
+  panel spans more than 150° (220° with `"cloak": true`, or one closed ring with `"wrap": true`). An open-front coat or a skirt with side slits splits cleanly; a closed tube gets split wherever the
   arcs happen to fall.
 - **Fringe and tassels as separate islands.** A strip becomes a chain when it is its own connected piece, at least about 6 cm
-  (0.6 units) long, at least 2.5× as long as it is wide, hanging down, and under a third of the garment. Fused into the main
+  (0.6 units) long, at least 2.5× as long as it is wide, hanging down, under 8 cm (0.8 units) thick, and under a third of the garment.
+  At most the 8 biggest strips of a garment become chains, fewer if bones run short. Fused into the main
   surface, it moves with the panel or not at all. Generators often weld everything into one shell, so cut strips loose before export.
 - **A sheet, not a block.** Hanging cloth works best as one surface with modest thickness. A thick closed solid with inner faces
   doubles the vertices and gives the panel finder two surfaces to fight over. Remove hidden inner faces.
 - **Keep heavy parts out of the hanging part.** A fur mantle, pauldrons or plates fused with a long skirt let the pinned top of the
   cloth climb into the mantle, which then tears or flies out as a slab. Model them as separate pieces that end above where the
-  cloth starts to hang. Mostly rigid items (85% or more on one bone, such as bags) keep only their strips moving, on purpose.
+  cloth starts to hang. Stiff items (85% or more on one bone, or only one or two
+  bones in all) stay completely still, on purpose. Backpacks are the exception: they sway, and their straps swing.
 - **Tight where it should be tight.** Sleeves, boots and fitted bodices stay on their body weights. A full bodysuit is detected and
   kept still.
-- **At least 10 % loose.** An item moves when 10 % or more of its vertices stand away from the body. For one that is just under,
+- **At least 10 % loose.** An item moves when 10 % or more of its vertices stand away from the body: more than 9 cm (0.9 units) below the hips, or
+  14 cm (1.44 units) above them. For one that is just under,
   use `"autocloth": "force"`.
 
 **If the cloth comes loose in the wrong place,** `leaf.json` can tell LEAF where it is attached: `"pin"` (`"auto"`, `"top"` or
@@ -113,7 +117,8 @@ material, on the body, belt, back or neck slot. If a heavy item really should mo
 
 ## Where the automatic rig is weak
 
-- **Capes that hang from the shoulders.** Without help, LEAF frees only what hangs below the pelvis, so a shoulder cape stays quiet. Use
+- **Capes that hang from the shoulders.** A long one that hangs off the back as its own piece works by itself. A short one, or one that
+  wraps the torso, stays quiet. Use
   `"autocloth": "force", "cloak": true`, or a hand rig ([rigging.md](rigging.md)).
 - **Long robes between the legs.** Cloth that hugs the legs barely moves. Score S1 honestly.
 - **Layered capes, wings and ponchos** that must hang exactly one way: these are worth a hand rig.

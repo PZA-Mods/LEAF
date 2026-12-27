@@ -1,6 +1,6 @@
 # LEAF spec: `leaf.json` version 1
 
-Every key LEAF reads, what it does, and in which game. Rigging a mesh by hand (bone names, parenting, the two meshes) is in
+The keys for `leaf.json`, what they do, and in which game. Rigging a mesh by hand (bone names, parenting, the two meshes) is in
 [rigging.md](rigging.md). To choose a route first, start at [modders.md](modders.md).
 
 Checked against the released code: **LEAF 1.0.0-beta.8.2** (RE_Kenshi) and **LEAF on Meitou 0.6.25**, December 2026. The format is a
@@ -16,7 +16,7 @@ Put `leaf.json` in your mod's folder, next to your `.mod`. Both games read the s
   "mod": "My Cape Mod",
   "credits": [ { "name": "Your name", "role": "mesh and rig" } ],
   "items": [
-    { "mesh": "my_cape_worn_m.mesh", "rig_mesh": "my_cape_m.mesh", "stiffness": 0.3 },
+    { "mesh": "my_cape_worn_m.mesh", "rig_mesh": "my_cape_m.mesh", "stiffness": 0.5 },
     { "mesh": "my_long_cloak_m.mesh", "autocloth": "force", "feel": "cloth", "cloak": true },
     { "mesh": "my_tight_vest.mesh", "autocloth": false }
   ]
@@ -25,6 +25,9 @@ Put `leaf.json` in your mod's folder, next to your `.mod`. Both games read the s
 
 Write **strict JSON**: UTF-8, double quotes, no comments, no trailing commas, no key twice. LEAF on Meitou forgives comments and trailing
 commas, but RE_Kenshi rejects the whole file. For a comment, use a key that starts with an underscore: `"_comment": "..."`.
+
+**Check your file** with [leaf.schema.json](leaf.schema.json), a JSON Schema that editors and scripts can read. It finds misspelled keys, wrong
+types and numbers out of range, which LEAF on Meitou ignores without a word.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -38,8 +41,9 @@ commas, but RE_Kenshi rejects the whole file. For a comment, use a key that star
 | Key | RE_Kenshi | Meitou |
 |---|---|---|
 | `mesh` | yes | yes |
-| `item` (match by string id) | **not yet:** a rule with `item` never matches | yes, but it doesn't tune a hand rig |
-| `rig_mesh`, tuning numbers, `rigs`, `spread` | yes | yes |
+| `item` (match by string id) | **not yet:** a rule with `item` never matches | yes, but on a hand rig its tuning, `spread`, `flight`, `trail` and `air` are ignored |
+| `rig_mesh`, `rigs`, `spread` | yes | yes |
+| tuning numbers | yes | some, with the default cape solver: see "Tuning numbers" |
 | `autocloth`, `feel`, `cloak`, `pin`, `wrap`, `use` | yes | yes |
 | `chains` (tails on a body mesh) | ignored | yes |
 | `flight`, `trail`, `air`, `regions`, `attach_rig` | no | yes |
@@ -57,15 +61,15 @@ If your mod is for both games, match by `mesh`.
 | `mesh` | text | | the worn mesh's file name. Folder and case are ignored |
 | `item` | text | | the item's string id. See the table above |
 | `rig_mesh` | text | | your hand rig, drawn instead of `mesh`. See [rigging.md](rigging.md) |
-| `autocloth` | `true`, `false`, `"force"` | | `false` keeps the item still. `"force"` lets it move even if it is heavy armour, metal plate, or mostly tight to the body |
-| `feel` | `"cloth"`, `"light"`, `"medium"`, `"heavy"` | from the armour class | how it moves. `"cloth"` is the liveliest |
-| `cloak` | `true`, `false` | `false` | drapes the whole garment as one sheet from the shoulders. For cloaks that tear at the waist, and for short capes that end near the hips |
-| `pin` | `"auto"`, `"top"`, `"rigid"` | off | tells the automatic rig where the cloth is attached. See below |
-| `wrap` | `true`, `false` | `false` | one seamless ring of cloth, for skirts and ponchos that go all the way round. It applies when the cloth covers at least 330 degrees |
+| `autocloth` | `true`, `false`, `"force"` | | `false` keeps the item still. `"force"` lets it move even if it is heavy armour, metal plate, or mostly tight to the body. `true` is the same as leaving the key out |
+| `feel` | `"cloth"`, `"light"`, `"medium"`, `"heavy"` | from the armour class | how it moves. `"cloth"` is the liveliest. It doesn't make heavy or medium armour move: that takes `"force"` |
+| `cloak` | `true`, `false` | `false` | drapes the whole garment as one sheet from the shoulders. For cloaks that tear at the waist, and for short capes that end near the hips. Automatic rig only. Don't use it with `pin` |
+| `pin` | `"auto"`, `"top"`, `"rigid"` | off | tells the automatic rig where the cloth is attached. It replaces what `cloak` does. See below |
+| `wrap` | `true`, `false` | `false` | one seamless ring of cloth, for skirts and ponchos that go all the way round. It applies when the cloth covers at least 330 degrees. Automatic rig only |
 | `use` | `"none"`, `"autocloth"`, `"bones"`, `"attach"`, `"default"` | `"default"` | `"none"` switches LEAF off for the item. You rarely need the others: `"bones"` only goes with `rig_mesh`, and without one the item stays still |
 | `rigs` | object | | tuning per grid: `{ "<grid name>": { ... }, "*": { ... } }`, up to 16 |
 | `spread`, `flight` | object | | hand rigs that open at a run or in flight, below |
-| `trail` | 0 to 1 | 0 | Meitou, hand rigs: strips stream behind a runner |
+| `trail` | 0 to 1 | 0 | Meitou, hand rigs: strips stream behind a runner, and grids hang looser |
 | `air` | 0.1 to 20 | 1 | Meitou, hand rigs: how much air the default cape solver gives this item |
 | `regions` | list | | Meitou, backpacks: parts that hang or wave, below |
 | `chains` | list | | Meitou: chains on a body mesh, below |
@@ -94,20 +98,31 @@ Heavy and medium armour and metal plate stay still, but their cords, rags and st
 - `"top"`: from the top edge of each piece.
 - `"rigid"`: only from stiff parts it is joined to.
 
-Two things no rule changes: the player can switch auto-cloth off, and on RE_Kenshi an item that sits almost completely on one bone, such as a
-backpack, isn't turned into cloth.
+With `"auto"` and `"rigid"`, a piece that touches nothing of the kind is held at its top edge.
+
+What `"force"` doesn't change, in either game:
+
+- **The player can switch auto-cloth off.** On Meitou that switch also stops hand rigs and weapon sashes.
+- **Stiff items stay still**: those weighted to only one or two bones, or 85 % or more on one bone. A simple cape weighted to `Bip01 Spine2`
+  alone is one of them, so give it more body bones or a hand rig. On Meitou, `pin` turns such an item into cloth too, even a whole backpack.
+- **Trousers stay still**, except for their strips. LEAF tells a skirt from trousers by the empty space between the legs, so a very simple skirt
+  or one with inner legs can be taken for trousers. Use `pin` for those.
+- **Hats move only their loose tails.** On RE_Kenshi, `autocloth`, `use` and `feel` don't reach items in the head slot at all. The player's
+  `HeadTails=0` in `LEAF.ini` stops their tails. On Meitou, full cloth on a hat needs `pin` or `rig_mesh`.
 
 ## Tuning numbers
 
 For hand rigs. (`chains` and `attach_rig` have their own keys, below. The automatic rig uses `feel`.)
 
-| Key | Range | On a hand rig |
-|---|---|---|
-| `stiffness` | 0 to 1 | resists bending and pulls back to the modelled shape. Never looser than the player's settings |
-| `looseness` | 0 to 1 | flutter. 0.5 changes nothing |
-| `max_swing` | 0 to 180 | the twist limit in degrees. It can only be made tighter |
-| `gravity` | 0 to 4 | multiplies the weight |
-| `wind_drag` | 0 to 4 | multiplies air and wind |
+| Key | Range | On a hand rig | Meitou, default solver |
+|---|---|---|---|
+| `stiffness` | 0 to 1 | resists bending and pulls back to the modelled shape. Never looser than the player's settings | only the pull back, from about 0.36 up, and not on a front panel |
+| `looseness` | 0 to 1 | flutter. 0.5 changes nothing | no effect |
+| `max_swing` | 1 to 180 | the twist limit in degrees. Only a value below the player's own limit (45 at first) changes anything. 0 is ignored | no effect |
+| `gravity` | 0 to 4 | multiplies the weight | works |
+| `wind_drag` | 0 to 4 | multiplies air and wind | the wind only, not the air from running |
+
+On Meitou, the player's setting **Cape solver** is *XPBD* at first. With *Legacy*, all five keys work as on RE_Kenshi.
 
 For one grid, LEAF takes the item's own numbers, then `rigs."*"`, then `rigs."<grid name>"`. The later one wins. Numbers outside the range are
 moved to the nearest end.
@@ -133,7 +148,7 @@ For wings, tails and capes that fold at rest and open with speed. Hand rigs only
 | `from_speed` | 3.5 | metres per second at which it starts to open |
 | `full_speed` | 6.0 | metres per second at which it is fully open |
 | `ease` | 0.4 | seconds to open or fold |
-| `hold` | 0.5 | how firmly it holds the open pose, 0 to 1 |
+| `hold` | 0.5 | how firmly it holds the open pose, 0 to 1. No effect on a grid in front of the body |
 
 - Each grid turns about its pinned row 0, until the line from row 0 to the last row points in that direction.
 - Characters walk at about 2 to 4 m/s and run at 10 to 12 m/s.
@@ -181,6 +196,8 @@ A pack is stiff, but a lamp or a banner on it can move. Mark each part with a bo
 `box` is one corner and the opposite one: `[x0, y0, z0, x1, y1, z1]`. A `pendulum` swings as one piece, and a `sheet` waves like cloth. Up to 8
 per item.
 
+The part must be its own piece of the mesh, with at least 80 % of its vertices inside the box. A lamp welded to the pack doesn't move.
+
 ## Weapon sashes (Meitou)
 
 The rule goes on the **weapon's** mesh. How to build the sash mesh is in [rigging.md](rigging.md), section 7.
@@ -211,9 +228,11 @@ The rule goes on the **weapon's** mesh. How to build the sash mesh is in [riggin
 | `links` | object | | other values for some links, by bone name or the start of one |
 | `back`, `drawn` | object | | other values while the weapon is on the back, or in the hand |
 
-- A cord reads `hang`, `damping`, `wind`, `radius`, `colliders` and `keep_side`. The rest is for hanging chains.
+- A cord ignores `max_swing`, `stiffness`, `cap_axis`, `collide_links`, `settle`, `links`, `back` and `drawn`. Those are for hanging chains.
+- `back` and `drawn` take `hang`, `max_swing`, `stiffness`, `damping`, `cap_axis`, `wind` and `links`.
 - `attach_rig` doesn't go with `rig_mesh`, `chains`, `use` or `"autocloth": "force"`.
-- RE_Kenshi's Workshop version doesn't know these rules and logs warnings about them. The weapon looks normal there.
+- RE_Kenshi's Workshop version doesn't know these rules and logs warnings about them. A `colliders` list is an error
+  there, and drops the rule. Either way the weapon looks normal.
 
 ## Chains on a body mesh (Meitou)
 
@@ -230,7 +249,10 @@ For tails, braids and cables that are part of a race's or creature's body. The b
 ## Which rule wins
 
 - LEAF reads every enabled mod's `leaf.json` in **load order**. The **last** mod with a rule for the item wins.
-- Inside one file, `mesh` + `item` beats `item`, and `item` beats `mesh`. After that, the first rule wins.
+- Inside one file, `mesh` + `item` beats `item`, and `item` beats `mesh`. After that, the first rule wins. Write one
+  rule per mesh.
+- **Rules are never merged.** The winning rule replaces the others completely, so a patch for someone else's item must repeat every key
+  that should stay, such as `rig_mesh`.
 - LEAF's own list ([`dist/leaf.json`](../dist/leaf.json)) is read first, so **your file always beats it**. It mostly keeps plate armour still
   that the automatic rig would bend.
 
@@ -239,20 +261,24 @@ For one worn item, LEAF then goes through this list and stops at the first that 
 1. `"use": "none"`: LEAF leaves it alone.
 2. `rig_mesh`: your hand rig.
 3. `"autocloth": false`: it stays still.
-4. The automatic rig, if the player has it on and the item is loose enough.
+4. The automatic rig, if the item is loose enough.
 5. Otherwise it stays still.
+
+With the player's auto-cloth switched off, step 4 is skipped on RE_Kenshi. On Meitou nothing in this list moves.
 
 ## What the log tells you
 
 - **RE_Kenshi** (`RE_Kenshi_log.txt`, lines with `[LEAF]`): each `leaf.json` it read, with line and column for a syntax error. Unknown
-  keys and numbers out of range are warnings. A value of the wrong type drops that one item.
-- **Meitou** (`log.txt`, lines with `pza.leaf`): each `leaf.json` with its number of rules, and the reason when it drops a rule. It says nothing
-  about an unknown key, so check your spelling.
+  keys and numbers out of range are warnings. A value of the wrong type drops that one item. It shows only the first 5 warnings and 5 errors of a file, so
+  fix those and start again.
+- **Meitou** (`log.txt` in `%LOCALAPPDATA%\Meitou\versions\<your version>`, lines with `pza.leaf`): each `leaf.json` with its number of rules.
+  It says **nothing** about an unknown key, most values of the wrong type (`"cloak": "true"`), or an unknown word for `feel`, `use` or
+  `preset`. It just ignores them. Every entry in `items` must be a `{ ... }` object, or the whole file is lost.
 - Messages about hand rigs are explained in [rigging.md](rigging.md), section 10.
 
 ## Limits
 
-RE_Kenshi checks these. Stay inside them for both games.
+Stay inside these for both games. RE_Kenshi checks them all, except the Meitou keys `regions` and the sash `colliders` and `links`.
 
 | What | Limit |
 |---|---|

@@ -23,7 +23,7 @@ Checked against **LEAF 1.0.0-beta.8.2** (RE_Kenshi) and **LEAF on Meitou 0.6.25*
 | Heavy or medium armour that moves | `"autocloth": "force"`, and a `"feel"` |
 | A long cloak that tears at the waist, or a short cape that stays still | `"autocloth": "force", "cloak": true` |
 | Cloth that comes loose in the wrong place | `"autocloth": "force", "pin": "auto"` |
-| An item that stays still | `"autocloth": false` |
+| An item that stays still | `"autocloth": false` (not for hats on RE_Kenshi) |
 | Full control over a cape, poncho, skirt or wings | a hand rig: [rigging.md](rigging.md) |
 | A sash or tassel on a weapon (Meitou) | [rigging.md](rigging.md), section 7 |
 | A tail or braid on your own race (Meitou) | [rigging.md](rigging.md), section 8 |
@@ -52,10 +52,11 @@ Put a file named `leaf.json` in your mod's folder, next to your `.mod`:
 ## Check that it worked
 
 1. Close the game completely and start it again. LEAF reads `leaf.json` at the start.
-2. Put the item on. If you changed something on an item you are already wearing, take it off and put it on again.
+2. Put the item on. If you changed something on an item you are already wearing, take it off and put it on again. On Meitou, use
+   your own character at normal game speed: at first LEAF leaves other people still, and stops above 1.5x.
 3. Read the log:
    - **RE_Kenshi:** `RE_Kenshi_log.txt` in Kenshi's folder, lines with `[LEAF]`.
-   - **Meitou:** `log.txt` in your Meitou folder, lines with `pza.leaf`.
+   - **Meitou:** `log.txt` in `%LOCALAPPDATA%\Meitou\versions\<your version>`, lines with `pza.leaf`.
 
 What the lines mean: [rigging.md](rigging.md), section 10.
 

@@ -11,20 +11,20 @@
       "_comment": "The male cape. mesh = the worn mesh in the FCS (body bones only). rig_mesh = the mesh with the LEAF_cloth_cape bones.",
       "mesh": "leaf_example_cape_worn_m.mesh",
       "rig_mesh": "leaf_example_cape_m.mesh",
-      "stiffness": 0.3,
+      "stiffness": 0.5,
       "looseness": 0.6,
       "rigs": {
-        "cape": { "max_swing": 70 }
+        "cape": { "max_swing": 30 }
       }
     },
     {
       "_comment": "The female cape: its own pair of meshes, with the same bone names.",
       "mesh": "leaf_example_cape_worn_f.mesh",
       "rig_mesh": "leaf_example_cape_f.mesh",
-      "stiffness": 0.3,
+      "stiffness": 0.5,
       "looseness": 0.6,
       "rigs": {
-        "cape": { "max_swing": 70 }
+        "cape": { "max_swing": 30 }
       }
     },
     {

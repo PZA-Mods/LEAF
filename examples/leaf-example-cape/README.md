@@ -53,8 +53,9 @@ You need Blender and the Kenshi IO add-on (Kenshi_IO_Continued), with its **Ogre
 
 Start the game, put the cape on and read the log.
 
-- **RE_Kenshi** (`RE_Kenshi_log.txt`): look for `new cloth wearer`, with your worn mesh and your rig mesh in the same line.
-- **Meitou** (`log.txt`, lines with `pza.leaf`): look for `hand-rig cape up`.
+- **RE_Kenshi** (`RE_Kenshi_log.txt`): look for `new cloth wearer`, with your worn mesh and your rig mesh in the same line, and then for
+  `hidden - LEAF draws the cloth rig`. The second one means your rig is on screen.
+- **Meitou** (`log.txt` in `%LOCALAPPDATA%\Meitou\versions\<your version>`, lines with `pza.leaf`): look for `hand-rig cape up`.
 
 If you see neither, go through "When it doesn't move" in [rigging.md](../../docs/rigging.md).
 

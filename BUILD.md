@@ -66,7 +66,8 @@ Check the build:
   addresses to a local thunk and asserts "address appears to be in your own module".
 - **`BOOST_ALL_NO_LIB`** with `libboost_system-vc100-mt-1_60.lib` named explicitly (v100 only): Kenshi ships no boost DLLs.
 - `src\compat_shim.h` is force-included: it restores `std::tr1` names that Kenshi's VS2010-era Ogre headers use.
-- `LEAF.rc` is the version resource. Bump `LEAF_VER_MAJOR/MINOR/PATCH` and `LEAF_VER_STR` together for every release.
+- `LEAF.rc` is the version resource. Bump `LEAF_VER_MAJOR/MINOR/PATCH` and `LEAF_VER_STR` together for every release, and
+  the two version texts in `src\LEAF.cpp`.
   It is plain ASCII on purpose (the VS2010 resource compiler reads the ANSI code page).
 
 ### Optional: the MCM settings page (not in public builds)
